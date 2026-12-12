@@ -1,0 +1,231 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    color: #0f172a;
+    background-color: #f8fafc;
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  html.dark {
+    color: #f1f5f9;
+    background-color: #070d19;
+  }
+
+  ::selection {
+    background-color: rgba(16, 185, 129, 0.18);
+    color: #0f172a;
+  }
+
+  .dark ::selection {
+    background-color: rgba(16, 185, 129, 0.28);
+    color: #f8fafc;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid rgba(16, 185, 129, 0.55);
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Crisp architectural dot-grid canvas with restrained top radial light */
+.bg-dot-grid {
+  background-color: #f8fafc;
+  background-image:
+    radial-gradient(ellipse 80% 45% at 50% -12%, rgba(16, 185, 129, 0.075), transparent 62%),
+    radial-gradient(rgba(15, 23, 42, 0.055) 1px, transparent 1px);
+  background-size: 100% 100%, 24px 24px;
+}
+
+.dark .bg-dot-grid {
+  background-color: #070d19;
+  background-image:
+    radial-gradient(ellipse 80% 45% at 50% -12%, rgba(16, 185, 129, 0.12), transparent 62%),
+    radial-gradient(rgba(148, 163, 184, 0.085) 1px, transparent 1px);
+  background-size: 100% 100%, 24px 24px;
+}
+
+/* Subtle architectural grid for dark obsidian focal surfaces */
+.bg-obsidian-grid {
+  background-color: #0b1120;
+  background-image:
+    radial-gradient(ellipse 70% 60% at 85% 0%, rgba(16, 185, 129, 0.16), transparent 60%),
+    linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+  background-size: 100% 100%, 36px 36px, 36px 36px;
+}
+
+/* Subtle WhatsApp chat canvas inside the iPhone screen */
+.wa-chat-surface {
+  background-color: #efeae2;
+  background-image: radial-gradient(rgba(15, 23, 42, 0.045) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+.dark .wa-chat-surface {
+  background-color: #0b141a;
+  background-image: radial-gradient(rgba(233, 237, 239, 0.05) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+/* Authentic dark WhatsApp Business wallpaper with subtle monochrome inline SVG motifs */
+.wa-dark-canvas {
+  background-color: #0b141a;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cg fill='none' stroke='%23e9edef' stroke-opacity='0.055' stroke-width='1.35' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='14' y='16' width='22' height='18' rx='4'/%3E%3Cpath d='M14 23h22M20 13v5M30 13v5'/%3E%3Ccircle cx='78' cy='26' r='11'/%3E%3Cpath d='M78 20v6l4 3'/%3E%3Cpath d='M124 20c0-4 4-7 10-7s10 3 10 7-4 7-10 7h-3l-5 4 1-5c-2-1-3-3-3-6z'/%3E%3Cpath d='M22 76c6-10 18-10 20 0-8 2-12 8-14 14-4-4-7-9-6-14z'/%3E%3Cpath d='M80 70l4 4-6 12-4-4 6-12zM74 86l-4 4'/%3E%3Cpath d='M126 78a9 9 0 1 1 18 0c0 6-9 14-9 14s-9-8-9-14z'/%3E%3Ccircle cx='135' cy='78' r='2.5'/%3E%3Cpath d='M24 134c-4-4-4-11 0-15l3 3-2 4 6 6 4-2 3 3c-4 4-10 4-14 1z'/%3E%3Crect x='74' y='124' width='24' height='16' rx='3'/%3E%3Cpath d='M74 127l12 7 12-7'/%3E%3Ccircle cx='144' cy='136' r='10'/%3E%3Cpath d='M140 136l3 3 6-6'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 180px 180px;
+}
+
+.wa-dark-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.wa-dark-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.wa-dark-scroll::-webkit-scrollbar-thumb {
+  background: rgba(134, 150, 160, 0.25);
+  border-radius: 9999px;
+}
+.wa-dark-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(134, 150, 160, 0.42);
+}
+
+/* Tactile custom range input for ROI estimator */
+.clinic-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  border-radius: 9999px;
+  background: #e2e8f0;
+  cursor: pointer;
+}
+
+.dark .clinic-range {
+  background: #1e293b;
+}
+
+.clinic-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: #ffffff;
+  border: 2.5px solid #0f172a;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.16);
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), border-color 150ms ease;
+}
+
+.dark .clinic-range::-webkit-slider-thumb {
+  background: #0f172a;
+  border-color: #10b981;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+.clinic-range:hover::-webkit-slider-thumb,
+.clinic-range:focus-visible::-webkit-slider-thumb {
+  transform: scale(1.1);
+  border-color: #10b981;
+}
+
+.clinic-range::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: #ffffff;
+  border: 2.5px solid #0f172a;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.16);
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), border-color 150ms ease;
+}
+
+.dark .clinic-range::-moz-range-thumb {
+  background: #0f172a;
+  border-color: #10b981;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+.clinic-range:hover::-moz-range-thumb,
+.clinic-range:focus-visible::-moz-range-thumb {
+  transform: scale(1.1);
+  border-color: #10b981;
+}
+
+@keyframes fadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes slotAppear {
+  0% {
+    opacity: 0;
+    transform: scale(0.96) translateY(3px);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.01) translateY(0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.animate-enter {
+  animation: fadeSlideUp 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-slot-pop {
+  animation: slotAppear 300ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Hide thin scrollbars inside phone chips row while preserving scroll */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

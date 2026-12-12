@@ -1,0 +1,503 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type {
+  BookingRecord,
+  ChatSession,
+  ReminderTemplate,
+  SmsReminderRecord,
+} from '../src/domain/entities';
+import {
+  buildBatchIcsContent,
+  buildGoogleCalendarTemplateUrl,
+  buildIcsContent,
+  buildKvkkConsentMessage,
+  buildSample24hBookings,
+  buildSms24hMessage,
+  buildSmsReminderQueue,
+  buildShowcaseSession,
+  calculateClinicImpact,
+  calculateSmsMetrics,
+  computeAnnualSavings,
+  computePractitionerMetrics,
+  createZeroPiiBooking,
+  DEFAULT_CALENDAR_SYNC_SETTINGS,
+  detectSensitiveMedicalContent,
+  extractIntentFromMessage,
+  filterConfirmedUnsyncedBookings,
+  formatCountdownTR,
+  formatSlotRange,
+  formatZeroPiiCalendarTitle,
+  generateShowcaseReply,
+  getAvailableSlots,
+  getDefaultReminderTemplates,
+  isErasureCommand,
+  isExplicitConsent,
+  maskPhoneForDisplay,
+  processConciergeMessage,
+  renderReminderPreview,
+  ROI_BOUNDS,
+  sanitizeCalendarSyncSettings,
+  sanitizeReminderTemplates,
+  SECTOR_TEMPLATES,
+  SHOWCASE_PROFILES,
+  SHOWCASE_SECTOR_ORDER,
+  smsReminderDocId,
+  validateIntakeQuestionNonMedical,
+  validateReminderTemplate,
+  validateSmsMessageBody,
+} from '../src/domain/services';
+
+test('privacy: consent gate, erasure commands, and phone masking', () => {
+  assert.equal(isExplicitConsent('ONAY'), true);
+  assert.equal(isExplicitConsent('1'), true);
+  assert.equal(isExplicitConsent('onaylıyorum'), true);
+  assert.equal(isExplicitConsent('Merhaba randevu'), false);
+
+  assert.equal(isErasureCommand('IPTAL'), true);
+  assert.equal(isErasureCommand('STOP'), true);
+  assert.equal(isErasureCommand('verilerimi sil'), true);
+  assert.equal(isErasureCommand('Yarın 18:00'), false);
+
+  assert.equal(maskPhoneForDisplay('905324198214'), '+90 532 *** ** 14');
+  const kvkkText = buildKvkkConsentMessage('Test Klinik');
+  assert.match(kvkkText, /Onaylıyorum/);
+  assert.match(kvkkText, /Verilerimi sil/);
+});
+
+test('privacy: non-medical guardrail catches health/diagnosis details', () => {
+  const med = detectSensitiveMedicalContent(
+    'Panik atak ve depresyon için antidepresan ilaç kullanıyorum'
+  );
+  assert.equal(med.detected, true);
+  assert.ok(med.matchedTerms.length >= 2);
+
+  const safe = detectSensitiveMedicalContent(
+    'Yarın akşam 18:30 için online ön görüşme rica ediyorum'
+  );
+  assert.equal(safe.detected, false);
+
+  const badQuestion = validateIntakeQuestionNonMedical(
+    'Kullandığınız ilaç ve tanı nedir?'
+  );
+  assert.equal(badQuestion.valid, false);
+});
+
+test('privacy: Zero-PII calendar title and intent extraction', () => {
+  const title = formatZeroPiiCalendarTitle(
+    'RNV-4821',
+    'Online Ön Görüşme',
+    'Online'
+  );
+  assert.equal(title, 'Online Ön Görüşme (Online) · İsim Gizli');
+  assert.equal(title.includes('RNV-'), false);
+
+  const extracted = extractIntentFromMessage(
+    '[INTENT:ONLINE_ON_GORUSME] Merhaba saatleriniz nedir?'
+  );
+  assert.equal(extracted.intentCode, 'ONLINE_ON_GORUSME');
+  assert.equal(extracted.cleanText, 'Merhaba saatleriniz nedir?');
+
+  const natural = extractIntentFromMessage(
+    'Merhaba, klinikteki QR koddan yazıyorum.'
+  );
+  assert.equal(natural.intentCode, 'KLINIK_QR_YUZ_YUZE');
+});
+
+test('scheduling & ics: slot calculation, booking creation, batch .ics, and free Google Calendar URL', () => {
+  const config = SECTOR_TEMPLATES.dietitian;
+  const service = config.services[0];
+  const date = '2026-12-15';
+
+  const initialSlots = getAvailableSlots({
+    config,
+    date,
+    durationMinutes: service.durationMinutes,
+    existingBookings: [],
+    afterTime: '18:00',
+  });
+  assert.ok(initialSlots.length > 0);
+  assert.ok(initialSlots.every((s) => s.startTime >= '18:00'));
+
+  const chosen = initialSlots[0];
+  const booking = createZeroPiiBooking({
+    config,
+    service,
+    mode: 'Online',
+    date,
+    startTime: chosen.startTime,
+    sessionId: 'sess-1',
+    hashedPhone: 'a'.repeat(64),
+    localClientName: 'Elif Kaya',
+    intakeAnswers: { Tercih: 'Online' },
+  });
+
+  assert.match(booking.bookingCode, /^RNV-\d{4}$/);
+  assert.equal(booking.zeroPiiCalendarTitle.includes('Elif'), false);
+  assert.ok(booking.meetingLink?.startsWith('https://meet.google.com/'));
+
+  const afterSlots = getAvailableSlots({
+    config,
+    date,
+    durationMinutes: service.durationMinutes,
+    existingBookings: [booking],
+    afterTime: '18:00',
+  });
+  assert.equal(
+    afterSlots.some((s) => s.startTime === chosen.startTime),
+    false
+  );
+
+  const ics = buildIcsContent(booking, config.businessName);
+  assert.match(ics, /BEGIN:VCALENDAR/);
+  assert.match(ics, /SUMMARY:Online Diyet Ön Görüşmesi \(Online\) · İsim Gizli/);
+  assert.equal(ics.includes('Elif Kaya'), false);
+
+  const batchIcs = buildBatchIcsContent([booking], config.businessName);
+  assert.match(batchIcs, /BEGIN:VEVENT/);
+  assert.equal(batchIcs.includes('Elif Kaya'), false);
+
+  const gcalUrl = buildGoogleCalendarTemplateUrl(booking, config.businessName);
+  assert.ok(gcalUrl.startsWith('https://calendar.google.com/calendar/render?'));
+  assert.equal(gcalUrl.includes('Elif'), false);
+});
+
+test('concierge: full Turkish Chain-of-Responsibility flow (consent, medical guard, booking, erasure)', () => {
+  const config = SECTOR_TEMPLATES.psychology;
+  const baseSession: ChatSession = {
+    sessionId: 'sess-test',
+    hashedPhone: 'f'.repeat(64),
+    displayPhoneMasked: '+90 532 *** ** 11',
+    localClientName: 'Yeni Danışan',
+    consentStatus: 'PENDING_CONSENT',
+    humanTakeover: false,
+    messages: [],
+    intakeAnswers: {},
+    updatedAt: '2026-12-12T10:00:00.000Z',
+  };
+
+  // 1. Blocked before consent
+  const blocked = processConciergeMessage({
+    config,
+    session: baseSession,
+    bookings: [],
+    text: 'Yarın akşam 18:15 uygun mu?',
+    nowISO: '2026-12-12T10:01:00.000Z',
+  });
+  assert.equal(blocked.sessionPatch.consentStatus, undefined);
+  assert.equal(blocked.newMessages[1]?.kvkkGate, true);
+
+  // 2. Grant explicit consent
+  const consented = processConciergeMessage({
+    config,
+    session: baseSession,
+    bookings: [],
+    text: 'Onaylıyorum',
+    nowISO: '2026-12-12T10:02:00.000Z',
+  });
+  assert.equal(consented.sessionPatch.consentStatus, 'CONSENT_GRANTED');
+
+  const grantedSession: ChatSession = {
+    ...baseSession,
+    consentStatus: 'CONSENT_GRANTED',
+  };
+
+  // 3. Medical boundary guardrail blocks health disclosure
+  const med = processConciergeMessage({
+    config,
+    session: grantedSession,
+    bookings: [],
+    text: 'Panik atak ve depresyon için antidepresan kullanıyorum',
+    nowISO: '2026-12-12T10:03:00.000Z',
+  });
+  assert.equal(med.newMessages[1]?.medicalGuardrail, true);
+  assert.equal(med.createdBooking, undefined);
+
+  // 4. Evening availability lookup
+  const avail = processConciergeMessage({
+    config,
+    session: grantedSession,
+    bookings: [],
+    text: 'Yarın akşam 18:00 sonrası online ön görüşme için yer var mı? Adım Zeynep Demir.',
+    nowISO: '2026-12-12T10:04:00.000Z',
+  });
+  assert.equal(avail.sessionPatch.localClientName, 'Zeynep Demir');
+  assert.match(avail.newMessages[1]?.text ?? '', /\d{2}:\d{2}/);
+
+  // 5. Exact slot confirmation creates Zero-PII booking
+  const booked = processConciergeMessage({
+    config,
+    session: { ...grantedSession, localClientName: 'Zeynep Demir' },
+    bookings: [],
+    text: 'Yarın 18:30 uygun, onaylıyorum.',
+    nowISO: '2026-12-12T10:05:00.000Z',
+  });
+  assert.ok(booked.createdBooking);
+  assert.equal(booked.createdBooking?.startTime, '18:30');
+  assert.equal(booked.createdBooking?.localClientName, 'Zeynep Demir');
+  assert.equal(booked.createdBooking?.zeroPiiCalendarTitle.includes('Zeynep'), false);
+
+  // 6. Human takeover pauses assistant
+  const paused = processConciergeMessage({
+    config,
+    session: { ...grantedSession, humanTakeover: true },
+    bookings: [],
+    text: 'Bir sorum var',
+    nowISO: '2026-12-12T10:06:00.000Z',
+  });
+  assert.equal(paused.newMessages.length, 1); // Only client message recorded
+
+  // 7. Right-to-Erasure immediately sets purged flag
+  const erased = processConciergeMessage({
+    config,
+    session: grantedSession,
+    bookings: [],
+    text: 'Verilerimi sil',
+    nowISO: '2026-12-12T10:07:00.000Z',
+  });
+  assert.equal(erased.purged, true);
+});
+
+test('roi: clamping, slot range, and annual savings', () => {
+  const low = calculateClinicImpact(0, -10);
+  assert.equal(low.dailySessions, ROI_BOUNDS.dailySessions.min);
+  assert.equal(low.weeklyMissedMessages, ROI_BOUNDS.weeklyMissedMessages.min);
+
+  const mid = calculateClinicImpact(7, 18);
+  assert.equal(mid.weeklyHoursSaved, 3);
+  assert.equal(mid.monthlyHoursSaved, 13);
+  assert.equal(mid.monthlyRecoveredBookings, 17);
+
+  assert.equal(formatSlotRange('18:15', 20), '18:15–18:35');
+  assert.equal(formatSlotRange('18:15', 50), '18:15–19:05');
+  assert.equal(computeAnnualSavings(1490, 1190), 3600);
+  assert.equal(computeAnnualSavings(500, 600), 0);
+});
+
+test('showcase: 4 sector profiles and deterministic replies', () => {
+  assert.deepEqual(SHOWCASE_SECTOR_ORDER, [
+    'dental',
+    'psychology',
+    'dietitian',
+    'physiotherapy',
+  ]);
+  for (const id of SHOWCASE_SECTOR_ORDER) {
+    const profile = SHOWCASE_PROFILES[id];
+    assert.ok(profile.scriptedMessages.length >= 8);
+    const session = buildShowcaseSession(profile, profile.scriptedMessages);
+    assert.equal(session.consentStatus, 'CONSENT_GRANTED');
+  }
+  const confirm = generateShowcaseReply(SHOWCASE_PROFILES.dental, 'Salı 10:00');
+  assert.equal(confirm.bookingSummary?.slotLabel, 'Salı · 10:00');
+});
+
+test('metrics: single-pass deduplicated conversion rate and automation share', () => {
+  const empty = computePractitionerMetrics([], []);
+  assert.equal(empty.activeAppointments, 0);
+  assert.equal(empty.conversionRate, 0);
+
+  const sessions: ChatSession[] = [
+    {
+      sessionId: 's1',
+      hashedPhone: 'h1',
+      displayPhoneMasked: '+90 5** 01',
+      localClientName: 'Zeynep',
+      consentStatus: 'CONSENT_GRANTED',
+      humanTakeover: false,
+      messages: [],
+      intakeAnswers: {},
+      updatedAt: '2026-12-12T00:00:00.000Z',
+    },
+    {
+      sessionId: 's2',
+      hashedPhone: 'h2',
+      displayPhoneMasked: '+90 5** 02',
+      localClientName: 'Kerem',
+      consentStatus: 'CONSENT_GRANTED',
+      humanTakeover: true,
+      messages: [],
+      intakeAnswers: {},
+      updatedAt: '2026-12-12T00:00:00.000Z',
+    },
+    {
+      sessionId: 's3',
+      hashedPhone: 'h3',
+      displayPhoneMasked: '+90 5** 03',
+      localClientName: 'Elif',
+      consentStatus: 'PENDING_CONSENT',
+      humanTakeover: false,
+      messages: [],
+      intakeAnswers: {},
+      updatedAt: '2026-12-12T00:00:00.000Z',
+    },
+    {
+      sessionId: 's4',
+      hashedPhone: 'h4',
+      displayPhoneMasked: '+90 5** 04',
+      localClientName: 'Silindi',
+      consentStatus: 'PURGED',
+      humanTakeover: false,
+      messages: [],
+      intakeAnswers: {},
+      updatedAt: '2026-12-12T00:00:00.000Z',
+    },
+  ];
+
+  const bookings: BookingRecord[] = [
+    {
+      id: 'b1',
+      bookingCode: 'RNV-1001',
+      sessionId: 's1',
+      hashedPhone: 'h1',
+      localClientName: 'Zeynep',
+      serviceId: 'srv1',
+      serviceName: 'Online Ön Görüşme',
+      mode: 'Online',
+      date: '2026-12-15',
+      startTime: '18:15',
+      endTime: '18:35',
+      durationMinutes: 20,
+      status: 'Onaylandı',
+      zeroPiiCalendarTitle: 'Online Ön Görüşme (Online) · İsim Gizli',
+      calendarProvider: 'Yerel Takvim (.ics)',
+      intakeAnswers: {},
+      createdAt: '2026-12-12T00:00:00.000Z',
+    },
+    {
+      id: 'b2',
+      bookingCode: 'RNV-1002',
+      sessionId: 's1',
+      hashedPhone: 'h1',
+      localClientName: 'Zeynep',
+      serviceId: 'srv2',
+      serviceName: 'Bireysel Seans',
+      mode: 'Yüz Yüze',
+      date: '2026-12-16',
+      startTime: '14:00',
+      endTime: '14:50',
+      durationMinutes: 50,
+      status: 'Onaylandı',
+      zeroPiiCalendarTitle: 'Bireysel Seans (Yüz Yüze) · İsim Gizli',
+      calendarProvider: 'Yerel Takvim (.ics)',
+      intakeAnswers: {},
+      createdAt: '2026-12-12T00:00:00.000Z',
+    },
+    {
+      id: 'b3',
+      bookingCode: 'RNV-1003',
+      sessionId: 's2',
+      hashedPhone: 'h2',
+      localClientName: 'Kerem',
+      serviceId: 'srv1',
+      serviceName: 'Online Ön Görüşme',
+      mode: 'Online',
+      date: '2026-12-16',
+      startTime: '16:00',
+      endTime: '16:20',
+      durationMinutes: 20,
+      status: 'Onaylandı',
+      zeroPiiCalendarTitle: 'Online Ön Görüşme (Online) · İsim Gizli',
+      calendarProvider: 'Yerel Takvim (.ics)',
+      intakeAnswers: {},
+      createdAt: '2026-12-12T00:00:00.000Z',
+    },
+  ];
+
+  const stats = computePractitionerMetrics(sessions, bookings);
+  assert.equal(stats.activeAppointments, 3);
+  assert.equal(stats.totalSessions, 3);
+  assert.equal(stats.convertedSessions, 2);
+  assert.equal(stats.conversionRate, 67);
+  assert.equal(stats.automationRate, 67);
+  assert.equal(stats.humanTakeoverSessions, 1);
+});
+
+test('reminders, calendar-sync, and sms-queue: validation, GSM-7/UCS-2, and stage ordering', () => {
+  const defaults = getDefaultReminderTemplates({
+    sector: 'psychology',
+    businessName: 'Denge Danışmanlık',
+    practitionerName: 'Psk. Selin Aydın',
+  });
+  assert.equal(defaults.length, 4);
+  for (const tpl of defaults) {
+    assert.equal(validateReminderTemplate(tpl).valid, true);
+  }
+
+  const preview = renderReminderPreview(defaults[1].body, {
+    businessName: 'Denge Danışmanlık',
+    practitionerName: 'Psk. Selin Aydın',
+    serviceName: 'Online Ön Görüşme',
+    dateLabel: '15 Aralık Salı',
+    timeLabel: '18:15',
+    mode: 'Online',
+    meetingLink: 'https://meet.google.com/denge-seans',
+  });
+  assert.match(preview, /Denge Danışmanlık/);
+
+  const badTpl: ReminderTemplate = {
+    ...defaults[0],
+    body: 'Merhaba, antidepresan ilaç dozunuzu paylaşır mısınız?',
+  };
+  assert.equal(validateReminderTemplate(badTpl).valid, false);
+  assert.equal(sanitizeReminderTemplates(undefined, defaults).length, 4);
+
+  const calDefaults = sanitizeCalendarSyncSettings(undefined);
+  assert.deepEqual(calDefaults, DEFAULT_CALENDAR_SYNC_SETTINGS);
+
+  const gsm = calculateSmsMetrics('Merhaba randevunuz yarin 18:00 saatindedir.');
+  assert.equal(gsm.encoding, 'GSM-7');
+  assert.equal(gsm.segmentCount, 1);
+
+  const ucs2 = calculateSmsMetrics('İ'.repeat(140));
+  assert.equal(ucs2.encoding, 'UCS-2');
+  assert.equal(ucs2.segmentCount, 3);
+
+  const fixedNow = new Date(2026, 11, 12, 12, 0, 0, 0);
+  const { bookings, sessions } = buildSample24hBookings(
+    SECTOR_TEMPLATES.psychology,
+    fixedNow
+  );
+  const persisted: SmsReminderRecord[] = [
+    {
+      id: smsReminderDocId(bookings[1].id),
+      clinicId: 'preset-psychology',
+      bookingId: bookings[1].id,
+      bookingCode: bookings[1].bookingCode,
+      sessionId: bookings[1].sessionId,
+      recipientMasked: sessions[1].displayPhoneMasked,
+      localClientName: bookings[1].localClientName,
+      serviceName: bookings[1].serviceName,
+      appointmentDate: bookings[1].date,
+      appointmentTime: bookings[1].startTime,
+      scheduledFor: fixedNow.toISOString(),
+      messageBody: buildSms24hMessage(bookings[1], SECTOR_TEMPLATES.psychology),
+      segmentCount: 3,
+      status: 'dispatched',
+      dispatchMode: 'manual',
+      dispatchedAt: fixedNow.toISOString(),
+      createdAt: fixedNow.toISOString(),
+      updatedAt: fixedNow.toISOString(),
+    },
+  ];
+
+  const { items, summary } = buildSmsReminderQueue({
+    bookings,
+    sessions,
+    config: SECTOR_TEMPLATES.psychology,
+    persistedReminders: persisted,
+    now: fixedNow,
+  });
+
+  assert.equal(items.length, 3);
+  assert.equal(summary.dueNowCount, 1);
+  assert.equal(summary.upcomingCount, 1);
+  assert.equal(summary.dispatchedCount, 1);
+  assert.match(formatCountdownTR(18), /18 sa kaldı/);
+  assert.equal(validateSmsMessageBody(items[0].messageBody).valid, true);
+  assert.equal(
+    validateSmsMessageBody('Merhaba antidepresan dozunuz nedir?').valid,
+    false
+  );
+
+  const unsynced = filterConfirmedUnsyncedBookings(bookings);
+  assert.equal(unsynced.length, 3);
+});

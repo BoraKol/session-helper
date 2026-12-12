@@ -1,0 +1,37 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Build & deployment outputs
+dist/
+build/
+out/
+.next/
+.vercel/
+coverage/
+
+# Environment & secret files (NEVER commit real secrets)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+firebase-applet-config.json
+service-account*.json
+
+# AI Studio & local tool artifacts
+.aistudio/
+.playwright-cli/
+
+# Logs & OS / IDE files
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/

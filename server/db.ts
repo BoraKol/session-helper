@@ -1,0 +1,84 @@
+import { neon } from '@neondatabase/serverless';
+import { getDatabaseUrl, isDatabaseConfigured } from './env.js';
+
+export type SqlClient = ReturnType<typeof neon>;
+
+export class DatabaseNotConfiguredError extends Error {
+  constructor() {
+    super(
+      'Veritabanı bağlantısı (DATABASE_URL) yapılandırılmamış. Lütfen Vercel ayarlarına Neon PostgreSQL ekleyin.'
+    );
+    this.name = 'DatabaseNotConfiguredError';
+  }
+}
+
+let cachedUrl = '';
+let cachedClient: SqlClient | null = null;
+let schemaReadyPromise: Promise<void> | null = null;
+
+/**
+ * Returns a memoized Neon HTTP serverless query client.
+ * Zero idle TCP pool overhead — ideal for Vercel Serverless Functions + Neon scale-to-zero.
+ */
+export function getSqlClient(): SqlClient {
+  if (!isDatabaseConfigured()) {
+    throw new DatabaseNotConfiguredError();
+  }
+  const url = getDatabaseUrl();
+  if (!cachedClient || cachedUrl !== url) {
+    cachedUrl = url;
+    cachedClient = neon(url);
+    schemaReadyPromise = null;
+  }
+  return cachedClient;
+}
+
+/**
+ * Idempotently bootstraps required tables once per serverless isolate.
+ * Resets cached promise on failure so transient Neon wake-up errors recover automatically.
+ */
+export async function ensureDatabaseSchema(sql = getSqlClient()): Promise<void> {
+  if (!schemaReadyPromise) {
+    schemaReadyPromise = (async () => {
+      await sql`
+        CREATE TABLE IF NOT EXISTS sh_users (
+          id TEXT PRIMARY KEY,
+          email TEXT NOT NULL UNIQUE,
+          display_name TEXT NOT NULL,
+          password_salt TEXT NOT NULL,
+          password_hash TEXT NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await sql`
+        CREATE TABLE IF NOT EXISTS sh_workspaces (
+          owner_id TEXT PRIMARY KEY REFERENCES sh_users(id) ON DELETE CASCADE,
+          payload JSONB NOT NULL,
+          version INTEGER NOT NULL DEFAULT 1,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await sql`
+        CREATE INDEX IF NOT EXISTS idx_sh_workspaces_updated_at
+          ON sh_workspaces (updated_at DESC)
+      `;
+    })().catch((err) => {
+      schemaReadyPromise = null;
+      throw err;
+    });
+  }
+  await schemaReadyPromise;
+}
+
+export async function pingDatabase(): Promise<{
+  ready: boolean;
+  latencyMs: number;
+}> {
+  const start = Date.now();
+  const sql = getSqlClient();
+  await sql`SELECT 1 AS ok`;
+  return {
+    ready: true,
+    latencyMs: Date.now() - start,
+  };
+}

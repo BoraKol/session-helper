@@ -1,0 +1,720 @@
+import type {
+  AuditLogEntry,
+  BookingRecord,
+  BusinessConfig,
+  ChatSession,
+  EntryIntentCode,
+  SectorKey,
+  SmsDispatchMode,
+  SmsQueueItem,
+  SmsReminderRecord,
+  StoredClinicProfile,
+  VoiceNoteMeta,
+  WorkspaceSnapshot,
+} from '@/domain/entities';
+import type {
+  IComputeEngine,
+  ICryptoService,
+  ILogger,
+  IWorkspaceRepository,
+} from '@/domain/ports';
+import {
+  buildGreetingForConfig,
+  buildSample24hBookings,
+  calculateSmsMetrics,
+  ENTRY_TRIGGERS,
+  generateSafeId,
+  getDefaultReminderTemplates,
+  maskPhoneForDisplay,
+  PRESET_ORDER,
+  presetClinicId,
+  sanitizeBusinessConfig,
+  sanitizeReminderTemplates,
+  SECTOR_TEMPLATES,
+  shortHashRef,
+  validateBusinessConfig,
+  validateSmsMessageBody,
+} from '@/domain/services';
+import {
+  createInitialWorkspaceSnapshot,
+  DEMO_SESSION_ID,
+} from '../workspace-initializer';
+
+function sortClinics(list: StoredClinicProfile[]): StoredClinicProfile[] {
+  return [...list].sort((a, b) => {
+    if (a.isPreset !== b.isPreset) return a.isPreset ? 1 : -1;
+    if (a.isPreset && b.isPreset) {
+      return PRESET_ORDER.indexOf(a.sector) - PRESET_ORDER.indexOf(b.sector);
+    }
+    return a.businessName.localeCompare(b.businessName, 'tr-TR');
+  });
+}
+
+function withUpdatedPendingGreeting(
+  sessions: ChatSession[],
+  activeSessionId: string,
+  clinic: BusinessConfig
+): ChatSession[] {
+  const greeting = clinic.greetingMessage?.trim() || buildGreetingForConfig(clinic);
+  return sessions.map((session) => {
+    if (
+      session.sessionId !== activeSessionId ||
+      session.consentStatus !== 'PENDING_CONSENT'
+    ) {
+      return session;
+    }
+    const lastGateIdx = [...session.messages]
+      .reverse()
+      .findIndex((m) => m.sender === 'ai' && m.kvkkGate);
+    if (lastGateIdx < 0) return session;
+    const realIdx = session.messages.length - 1 - lastGateIdx;
+    const updatedMessages = session.messages.map((m, idx) =>
+      idx === realIdx ? { ...m, text: greeting, timestamp: new Date().toISOString() } : m
+    );
+    return { ...session, messages: updatedMessages };
+  });
+}
+
+/**
+ * Application Use Cases: orchestrates pure Domain rules, Web Worker compute,
+ * Web Crypto PII protection, and Repository persistence.
+ */
+export class WorkspaceUseCases {
+  private readonly repo: IWorkspaceRepository;
+  private readonly compute: IComputeEngine;
+  private readonly crypto: ICryptoService;
+  private readonly logger: ILogger;
+
+  constructor(deps: {
+    repo: IWorkspaceRepository;
+    compute: IComputeEngine;
+    crypto: ICryptoService;
+    logger: ILogger;
+  }) {
+    this.repo = deps.repo;
+    this.compute = deps.compute;
+    this.crypto = deps.crypto;
+    this.logger = deps.logger;
+  }
+
+  public async loadOrInitWorkspace(ownerId: string): Promise<WorkspaceSnapshot> {
+    const existing = await this.repo.load(ownerId);
+    if (existing && existing.clinics.length > 0) {
+      this.logger.info('workspace', 'Loaded encrypted local workspace', {
+        clinics: existing.clinics.length,
+        bookings: existing.bookings.length,
+      });
+      return existing;
+    }
+    const created = await createInitialWorkspaceSnapshot(ownerId, this.crypto);
+    await this.repo.save(created);
+    this.logger.info('workspace', 'Initialized new local workspace', { ownerId });
+    return created;
+  }
+
+  public async selectSector(
+    snapshot: WorkspaceSnapshot,
+    sector: SectorKey
+  ): Promise<{ snapshot: WorkspaceSnapshot; clinicName: string }> {
+    const targetId = presetClinicId(sector);
+    let clinics = snapshot.clinics;
+    let target = clinics.find((c) => c.id === targetId);
+
+    if (!target) {
+      target = sanitizeBusinessConfig(
+        { ...structuredClone(SECTOR_TEMPLATES[sector]), id: targetId },
+        true
+      );
+      clinics = sortClinics([...clinics, target]);
+    }
+
+    const next: WorkspaceSnapshot = {
+      ...snapshot,
+      clinics,
+      pointers: { ...snapshot.pointers, activeClinicId: target.id },
+      sessions: withUpdatedPendingGreeting(
+        snapshot.sessions,
+        snapshot.pointers.activeSessionId,
+        target
+      ),
+      updatedAt: new Date().toISOString(),
+    };
+    await this.repo.save(next);
+    this.logger.info('workspace', 'Switched sector preset', { sector });
+    return { snapshot: next, clinicName: target.businessName };
+  }
+
+  public async selectClinic(
+    snapshot: WorkspaceSnapshot,
+    clinicId: string
+  ): Promise<{ snapshot: WorkspaceSnapshot; clinicName: string }> {
+    const target = snapshot.clinics.find((c) => c.id === clinicId);
+    if (!target) return { snapshot, clinicName: '' };
+
+    const next: WorkspaceSnapshot = {
+      ...snapshot,
+      pointers: { ...snapshot.pointers, activeClinicId: target.id },
+      sessions: withUpdatedPendingGreeting(
+        snapshot.sessions,
+        snapshot.pointers.activeSessionId,
+        target
+      ),
+      updatedAt: new Date().toISOString(),
+    };
+    await this.repo.save(next);
+    return { snapshot: next, clinicName: target.businessName };
+  }
+
+  public async saveClinic(
+    snapshot: WorkspaceSnapshot,
+    config: BusinessConfig
+  ): Promise<{ snapshot: WorkspaceSnapshot; savedClinic: StoredClinicProfile }> {
+    const validation = validateBusinessConfig(config);
+    if (!validation.valid) {
+      throw new Error(
+        validation.error || 'Klinik ayarları doğrulamadan geçemedi.'
+      );
+    }
+
+    const isPreset = Boolean(config.id?.startsWith('preset-'));
+    const sanitized = sanitizeBusinessConfig(config, isPreset);
+    const exists = snapshot.clinics.some((c) => c.id === sanitized.id);
+    const clinics = sortClinics(
+      exists
+        ? snapshot.clinics.map((c) => (c.id === sanitized.id ? sanitized : c))
+        : [...snapshot.clinics, sanitized]
+    );
+
+    const next: WorkspaceSnapshot = {
+      ...snapshot,
+      clinics,
+      pointers: { ...snapshot.pointers, activeClinicId: sanitized.id },
+      sessions: withUpdatedPendingGreeting(
+        snapshot.sessions,
+        snapshot.pointers.activeSessionId,
+        sanitized
+      ),
+      updatedAt: new Date().toISOString(),
+    };
+
+    await this.repo.save(next);
+    this.logger.info('workspace', 'Saved clinic configuration', {
+      clinicId: sanitized.id,
+      sector: sanitized.sector,
+    });
+    return { snapshot: next, savedClinic: sanitized };
+  }
+
+  public async deleteClinic(
+    snapshot: WorkspaceSnapshot,
+    clinicId: string
+  ): Promise<WorkspaceSnapshot> {
+    const clinics = snapshot.clinics.filter((c) => c.id !== clinicId);
+    const nextActiveId =
+      snapshot.pointers.activeClinicId === clinicId
+        ? presetClinicId('psychology')
+        : snapshot.pointers.activeClinicId;
+
+    const next: WorkspaceSnapshot = {
+      ...snapshot,
+      clinics,
+      pointers: { ...snapshot.pointers, activeClinicId: nextActiveId },
+      updatedAt: new Date().toISOString(),
+    };
+    await this.repo.save(next);
+    this.logger.info('workspace', 'Deleted saved clinic profile', { clinicId });
+    return next;
+  }
+
+  public async selectSession(
+    snapshot: WorkspaceSnapshot,
+    sessionId: string
+  ): Promise<WorkspaceSnapshot> {
+    if (!snapshot.sessions.some((s) => s.sessionId === sessionId)) {
+      return snapshot;
+    }
+    const next: WorkspaceSnapshot = {
+      ...snapshot,
+      pointers: { ...snapshot.pointers, activeSessionId: sessionId },
+      updatedAt: new Date().toISOString(),
+    };
+    await this.repo.save(next);
+    return next;
+  }
+
+  public async sendClientMessage(params: {
+    snapshot: WorkspaceSnapshot;
+    clinic: StoredClinicProfile;
+    session: ChatSession;
+    text: string;
+    voiceNote?: VoiceNoteMeta;
+  }): Promise<{ snapshot: WorkspaceSnapshot; createdBooking?: BookingRecord }> {
+    const { snapshot, clinic, session, text, voiceNote } = params;
+    const result = await this.compute.processClientMessage({
+      config: clinic,
+      session,
+      bookings: snapshot.bookings,
+      text,
+      voiceNote,
+      nowISO: new Date().toISOString(),
+    });
+
+    if (result.purged) {
+      const purged = await this.purgeSession(snapshot, session.sessionId);
+      return { snapshot: purged };
+    }
+
+    const nowISO = new Date().toISOString();
+    const sessions = snapshot.sessions.map((s) => {
+      if (s.sessionId !== session.sessionId) return s;
+      return {
+        ...s,
+        ...result.sessionPatch,
+        intakeAnswers: result.sessionPatch.intakeAnswers ?? s.intakeAnswers,
+        messages: [...s.messages, ...result.newMessages].slice(-100),
+        updatedAt: nowISO,
+      };
+    });
+
+    const bookings = result.createdBooking
+      ? [result.createdBooking, ...snapshot.bookings]
+      : snapshot.bookings;
+
+    const auditLogs = [...result.auditLogs.reverse(), ...snapshot.auditLogs].slice(
+      0,
+      60
+    );
+
+    const next: WorkspaceSnapshot = {
+      ...snapshot,
+      sessions,
+      bookings,
+      auditLogs,
+      updatedAt: nowISO,
+    };
+
+    await this.repo.save(next);
+    this.logger.info('concierge', 'Processed client message', {
+      workerMode: this.compute.mode,
+      bookingCreated: Boolean(result.createdBooking),
+      auditEvents: result.auditLogs.length,
+    });
+
+    return { snapshot: next, createdBooking: result.createdBooking };
+  }
+
+  public async resetOrTriggerDemoSession(params: {
+    snapshot: WorkspaceSnapshot;
+    clinic: StoredClinicProfile;
+    intentCode?: EntryIntentCode;
+  }): Promise<WorkspaceSnapshot> {
+    const { snapshot, clinic, intentCode } = params;
+    const now = new Date();
+    const nowISO = now.toISOString();
+    const demoPhone = `90532${Math.floor(1000000 + Math.random() * 8999999)}`;
+    const hashed = await this.crypto.sha256Hex(
+      `session-helper:${snapshot.ownerId}:${demoPhone}`
+    );
+    const trigger = intentCode
+      ? ENTRY_TRIGGERS.find((t) => t.intentCode === intentCode)
+      : undefined;
+
+    const greeting = clinic.greetingMessage?.trim() || buildGreetingForConfig(clinic);
+    const messages = [];
+
+    if (trigger && intentCode) {
+      messages.push({
+        id: generateSafeId('m'),
+        sender: 'client' as const,
+        text: trigger.prefilledMessage.replace(/\[INTENT:[A-Z0-9_]+\]/i, '').trim(),
+        intentTag: intentCode,
+        timestamp: nowISO,
+      });
+    }
+
+    messages.push({
+      id: generateSafeId('m'),
+      sender: 'ai' as const,
+      text: greeting,
+      timestamp: new Date(now.getTime() + 10).toISOString(),
+      kvkkGate: true,
+    });
+
+    const freshSession: ChatSession = {
+      sessionId: DEMO_SESSION_ID,
+      clinicId: clinic.id,
+      hashedPhone: hashed,
+      displayPhoneMasked: maskPhoneForDisplay(demoPhone),
+      localClientName: 'Yeni Danışan',
+      consentStatus: 'PENDING_CONSENT',
+      activeIntent: intentCode,
+      activeIntentLabel: trigger?.label,
+      humanTakeover: false,
+      intakeAnswers: {},
+      messages,
+      updatedAt: nowISO,
+    };
+
+    const exists = snapshot.sessions.some((s) => s.sessionId === DEMO_SESSION_ID);
+    const sessions = exists
+      ? snapshot.sessions.map((s) =>
+          s.sessionId === DEMO_SESSION_ID ? freshSession : s
+        )
+      : [freshSession, ...snapshot.sessions];
+
+    const auditEntry: AuditLogEntry = {
+      id: generateSafeId('log'),
+      timestamp: nowISO,
+      eventType: intentCode ? 'INTENT_KANAL_GIRISI' : 'PII_TOKENIZASYON',
+      hashedSessionRef: shortHashRef(hashed),
+      summary: intentCode
+        ? `${trigger?.label || 'Hazır bağlantı'} üzerinden sohbet başladı`
+        : 'Yeni sohbet gizli kimlikle başlatıldı',
+      detail: intentCode
+        ? 'Ön tanımlı bağlantı bağlamı oturuma eklendi; danışan onayı bekleniyor.'
+        : `Oturum ${shortHashRef(hashed)} onay bekler durumda açıldı.`,
+      severity: 'info',
+    };
+
+    const next: WorkspaceSnapshot = {
+      ...snapshot,
+      pointers: {
+        activeClinicId: clinic.id,
+        activeSessionId: DEMO_SESSION_ID,
+      },
+      sessions,
+      auditLogs: [auditEntry, ...snapshot.auditLogs].slice(0, 60),
+      updatedAt: nowISO,
+    };
+
+    await this.repo.save(next);
+    return next;
+  }
+
+  public async toggleHumanTakeover(params: {
+    snapshot: WorkspaceSnapshot;
+    sessionId: string;
+    enabled: boolean;
+    practitionerLabel: string;
+  }): Promise<WorkspaceSnapshot> {
+    const { snapshot, sessionId, enabled, practitionerLabel } = params;
+    const target = snapshot.sessions.find((s) => s.sessionId === sessionId);
+    if (!target) return snapshot;
+
+    const nowISO = new Date().toISOString();
+    const sessions = snapshot.sessions.map((s) => {
+      if (s.sessionId !== sessionId) return s;
+      return {
+        ...s,
+        humanTakeover: enabled,
+        updatedAt: nowISO,
+        messages: [
+          ...s.messages,
+          {
+            id: generateSafeId('m'),
+            sender: 'system' as const,
+            text: enabled
+              ? `${practitionerLabel} sohbeti canlı olarak devraldı. Randevu asistanı geçici olarak duraklatıldı.`
+              : 'Randevu asistanı yeniden etkinleştirildi.',
+            timestamp: nowISO,
+          },
+        ],
+      };
+    });
+
+    const auditEntry: AuditLogEntry = {
+      id: generateSafeId('log'),
+      timestamp: nowISO,
+      eventType: 'UZMAN_DEVRALMA',
+      hashedSessionRef: shortHashRef(target.hashedPhone),
+      summary: enabled
+        ? 'Uzman sohbeti canlı olarak devraldı'
+        : 'Sohbet yeniden randevu asistanına devredildi',
+      detail: `Uzman: ${practitionerLabel}`,
+      severity: enabled ? 'warning' : 'info',
+    };
+
+    const next: WorkspaceSnapshot = {
+      ...snapshot,
+      sessions,
+      auditLogs: [auditEntry, ...snapshot.auditLogs].slice(0, 60),
+      updatedAt: nowISO,
+    };
+
+    await this.repo.save(next);
+    return next;
+  }
+
+  public async sendPractitionerReply(params: {
+    snapshot: WorkspaceSnapshot;
+    sessionId: string;
+    text: string;
+  }): Promise<WorkspaceSnapshot> {
+    const trimmed = params.text.trim();
+    if (!trimmed) return params.snapshot;
+    const nowISO = new Date().toISOString();
+
+    const sessions = params.snapshot.sessions.map((s) => {
+      if (s.sessionId !== params.sessionId) return s;
+      return {
+        ...s,
+        humanTakeover: true,
+        updatedAt: nowISO,
+        messages: [
+          ...s.messages,
+          {
+            id: generateSafeId('m'),
+            sender: 'practitioner' as const,
+            text: trimmed,
+            timestamp: nowISO,
+          },
+        ],
+      };
+    });
+
+    const next: WorkspaceSnapshot = {
+      ...params.snapshot,
+      sessions,
+      updatedAt: nowISO,
+    };
+    await this.repo.save(next);
+    return next;
+  }
+
+  public async purgeSession(
+    snapshot: WorkspaceSnapshot,
+    sessionId: string
+  ): Promise<WorkspaceSnapshot> {
+    const target = snapshot.sessions.find((s) => s.sessionId === sessionId);
+    if (!target) return snapshot;
+
+    const nowISO = new Date().toISOString();
+    const sessions = snapshot.sessions.filter((s) => s.sessionId !== sessionId);
+    const bookings = snapshot.bookings.filter((b) => b.sessionId !== sessionId);
+    const smsReminders = snapshot.smsReminders.filter(
+      (r) => r.sessionId !== sessionId
+    );
+
+    const auditEntry: AuditLogEntry = {
+      id: generateSafeId('log'),
+      timestamp: nowISO,
+      eventType: 'UNUTULMA_HAKKI',
+      hashedSessionRef: shortHashRef(target.hashedPhone),
+      summary: 'Oturum ve randevu kayıtları kalıcı olarak silindi',
+      detail:
+        'KVKK Madde 7 gereği sohbet geçmişi, randevular ve ilişkili SMS kuyruğu temizlendi.',
+      severity: 'danger',
+    };
+
+    const nextActiveSessionId =
+      snapshot.pointers.activeSessionId === sessionId
+        ? sessions[0]?.sessionId ?? ''
+        : snapshot.pointers.activeSessionId;
+
+    const next: WorkspaceSnapshot = {
+      ...snapshot,
+      pointers: { ...snapshot.pointers, activeSessionId: nextActiveSessionId },
+      sessions,
+      bookings,
+      smsReminders,
+      auditLogs: [auditEntry, ...snapshot.auditLogs].slice(0, 60),
+      updatedAt: nowISO,
+    };
+
+    await this.repo.save(next);
+    this.logger.warn('privacy', 'Session purged per Right-to-Erasure', {
+      sessionRef: shortHashRef(target.hashedPhone),
+    });
+    return next;
+  }
+
+  public async dispatchSmsReminders(params: {
+    snapshot: WorkspaceSnapshot;
+    clinicId: string;
+    entries: Array<{ item: SmsQueueItem; messageBody: string }>;
+    mode: SmsDispatchMode;
+  }): Promise<WorkspaceSnapshot> {
+    const { snapshot, clinicId, entries, mode } = params;
+    if (entries.length === 0) return snapshot;
+
+    for (const entry of entries) {
+      const check = validateSmsMessageBody(entry.messageBody);
+      if (!check.valid) {
+        throw new Error(
+          check.error || 'SMS metni gizlilik kurallarına uygun değil.'
+        );
+      }
+    }
+
+    const nowISO = new Date().toISOString();
+    const byId = new Map(snapshot.smsReminders.map((r) => [r.id, r]));
+    const newLogs: AuditLogEntry[] = [];
+
+    for (const { item, messageBody } of entries) {
+      const cleanBody = messageBody.trim();
+      const segs = calculateSmsMetrics(cleanBody).segmentCount;
+      const receiptId = `SMS-${this.crypto.generateRandomHex(4).toUpperCase()}`;
+
+      const record: SmsReminderRecord = {
+        id: item.reminderId,
+        clinicId,
+        bookingId: item.booking.id,
+        bookingCode: item.booking.bookingCode,
+        sessionId: item.booking.sessionId,
+        recipientMasked: item.recipientMasked,
+        localClientName: item.booking.localClientName,
+        serviceName: item.booking.serviceName,
+        appointmentDate: item.booking.date,
+        appointmentTime: item.booking.startTime,
+        scheduledFor: item.scheduledForISO,
+        messageBody: cleanBody,
+        segmentCount: segs,
+        status: 'dispatched',
+        dispatchMode: mode,
+        receiptId,
+        dispatchedAt: nowISO,
+        createdAt: item.persisted?.createdAt ?? nowISO,
+        updatedAt: nowISO,
+      };
+      byId.set(record.id, record);
+
+      newLogs.push({
+        id: generateSafeId('log'),
+        timestamp: nowISO,
+        eventType: 'SMS_HATIRLATMA_GONDERILDI',
+        hashedSessionRef: shortHashRef(item.booking.hashedPhone),
+        summary: `24 saatlik SMS hatırlatması gönderildi (${receiptId})`,
+        detail: `${item.recipientMasked} alıcısına ${segs} parça SMS (${mode === 'auto_batch' ? 'toplu kuyruk' : 'tekil gönderim'}) kaydedildi.`,
+        severity: 'success',
+      });
+    }
+
+    const next: WorkspaceSnapshot = {
+      ...snapshot,
+      smsReminders: Array.from(byId.values()),
+      auditLogs: [...newLogs, ...snapshot.auditLogs].slice(0, 60),
+      updatedAt: nowISO,
+    };
+
+    await this.repo.save(next);
+    this.logger.info('sms', 'Dispatched local SMS reminders', {
+      count: entries.length,
+      mode,
+    });
+    return next;
+  }
+
+  public async updateSmsStatus(params: {
+    snapshot: WorkspaceSnapshot;
+    clinicId: string;
+    item: SmsQueueItem;
+    nextStatus: 'queued' | 'skipped';
+    messageBody: string;
+  }): Promise<WorkspaceSnapshot> {
+    const { snapshot, clinicId, item, nextStatus, messageBody } = params;
+    const nowISO = new Date().toISOString();
+    const byId = new Map(snapshot.smsReminders.map((r) => [r.id, r]));
+
+    byId.set(item.reminderId, {
+      id: item.reminderId,
+      clinicId,
+      bookingId: item.booking.id,
+      bookingCode: item.booking.bookingCode,
+      sessionId: item.booking.sessionId,
+      recipientMasked: item.recipientMasked,
+      localClientName: item.booking.localClientName,
+      serviceName: item.booking.serviceName,
+      appointmentDate: item.booking.date,
+      appointmentTime: item.booking.startTime,
+      scheduledFor: item.scheduledForISO,
+      messageBody: messageBody.trim(),
+      segmentCount: calculateSmsMetrics(messageBody).segmentCount,
+      status: nextStatus,
+      dispatchMode: 'manual',
+      createdAt: item.persisted?.createdAt ?? nowISO,
+      updatedAt: nowISO,
+    });
+
+    const next: WorkspaceSnapshot = {
+      ...snapshot,
+      smsReminders: Array.from(byId.values()),
+      updatedAt: nowISO,
+    };
+    await this.repo.save(next);
+    return next;
+  }
+
+  public async toggleAuto24hSms(
+    snapshot: WorkspaceSnapshot,
+    clinic: StoredClinicProfile,
+    enabled: boolean
+  ): Promise<WorkspaceSnapshot> {
+    const defaults = getDefaultReminderTemplates(clinic);
+    const templates = sanitizeReminderTemplates(
+      clinic.reminderTemplates,
+      defaults
+    ).map((tpl) =>
+      tpl.trigger === 'reminder_24h' ? { ...tpl, enabled } : tpl
+    );
+
+    const { snapshot: updated } = await this.saveClinic(snapshot, {
+      ...clinic,
+      reminderTemplates: templates,
+    });
+    return updated;
+  }
+
+  public async seedSample24hBookings(
+    snapshot: WorkspaceSnapshot,
+    clinic: StoredClinicProfile
+  ): Promise<{ snapshot: WorkspaceSnapshot; addedCount: number }> {
+    const now = new Date();
+    const sample = buildSample24hBookings(clinic, now);
+    const existingSessionIds = new Set(snapshot.sessions.map((s) => s.sessionId));
+    const nowISO = now.toISOString();
+
+    const newSessions: ChatSession[] = sample.sessions
+      .filter((s) => !existingSessionIds.has(s.sessionId))
+      .map((s) => ({
+        sessionId: s.sessionId,
+        clinicId: clinic.id,
+        hashedPhone: s.hashedPhone,
+        displayPhoneMasked: s.displayPhoneMasked,
+        localClientName: s.localClientName,
+        consentStatus: 'CONSENT_GRANTED',
+        consentTimestamp: nowISO,
+        humanTakeover: false,
+        intakeAnswers: {},
+        messages: [],
+        updatedAt: nowISO,
+      }));
+
+    const next: WorkspaceSnapshot = {
+      ...snapshot,
+      sessions: [...snapshot.sessions, ...newSessions],
+      bookings: [...sample.bookings, ...snapshot.bookings],
+      updatedAt: nowISO,
+    };
+    await this.repo.save(next);
+    return { snapshot: next, addedCount: sample.bookings.length };
+  }
+
+  public async markBookingsSynced(
+    snapshot: WorkspaceSnapshot,
+    bookingIds: string[]
+  ): Promise<WorkspaceSnapshot> {
+    const targetIds = new Set(bookingIds);
+    const bookings = snapshot.bookings.map((b) =>
+      targetIds.has(b.id)
+        ? { ...b, calendarProvider: 'Google Takvim (Bağlantı)' as const }
+        : b
+    );
+    const next: WorkspaceSnapshot = {
+      ...snapshot,
+      bookings,
+      updatedAt: new Date().toISOString(),
+    };
+    await this.repo.save(next);
+    return next;
+  }
+}

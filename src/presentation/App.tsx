@@ -1,0 +1,236 @@
+import { lazy, Suspense, useState } from 'react';
+import { RotateCcw, Trash2 } from 'lucide-react';
+import { AuthGate } from './components/auth/AuthGate';
+import { AlertBanner } from './components/common/AlertBanner';
+import { Toast } from './components/common/Toast';
+import { LandingPage } from './components/landing/LandingPage';
+import { QuickStartBanner } from './components/layout/QuickStartBanner';
+import { WorkspaceHeader } from './components/layout/WorkspaceHeader';
+import { useWorkspace } from './context/WorkspaceContext';
+
+// Route/Tab-level code splitting for minimal initial bundle & low memory usage
+const ClientSimulatorTab = lazy(
+  () => import('./components/workspace/ClientSimulatorTab')
+);
+const PractitionerDashboardTab = lazy(
+  () => import('./components/workspace/PractitionerDashboardTab')
+);
+const SmsReminderQueueTab = lazy(
+  () => import('./components/workspace/SmsReminderQueueTab')
+);
+const MessageTemplatesTab = lazy(
+  () => import('./components/workspace/MessageTemplatesTab')
+);
+const SetupWizardTab = lazy(
+  () => import('./components/workspace/SetupWizardTab')
+);
+
+function TabSkeleton() {
+  return (
+    <div className="flex flex-col lg:flex-row gap-6">
+      <div className="w-full lg:w-[42%] h-[540px] rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200/80 dark:border-slate-800 animate-pulse" />
+      <div className="w-full lg:w-[58%] h-[500px] rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200/80 dark:border-slate-800 animate-pulse" />
+    </div>
+  );
+}
+
+export default function App() {
+  const ws = useWorkspace();
+  const [unauthView, setUnauthView] = useState<'landing' | 'auth'>('landing');
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [selectedPlan, setSelectedPlan] = useState<string | null>(null);
+  const [onboardingDismissed, setOnboardingDismissed] = useState(false);
+
+  if (!ws.authReady) {
+    return (
+      <div className="min-h-screen bg-dot-grid flex items-center justify-center p-6">
+        <div className="w-8 h-8 rounded-full border-2 border-slate-200 dark:border-slate-700 border-t-[#10B981] animate-spin" />
+      </div>
+    );
+  }
+
+  if (!ws.user) {
+    if (unauthView === 'auth') {
+      return (
+        <AuthGate
+          initialMode={authMode}
+          selectedPlan={selectedPlan}
+          storageMode={ws.storageMode}
+          onBackToLanding={() => {
+            setSelectedPlan(null);
+            setUnauthView('landing');
+          }}
+        />
+      );
+    }
+    return (
+      <LandingPage
+        onEnterDemo={() => void ws.enterDemo()}
+        onOpenAuth={(mode, planName) => {
+          setAuthMode(mode);
+          setSelectedPlan(mode === 'register' ? (planName ?? null) : null);
+          setUnauthView('auth');
+        }}
+      />
+    );
+  }
+
+  return (
+    <div className="min-h-screen flex flex-col bg-dot-grid text-slate-900 dark:text-slate-100">
+      <WorkspaceHeader
+        user={ws.user}
+        workerMode={ws.workerMode}
+        storageMode={ws.storageMode}
+        aiStatus={ws.aiStatus}
+        activeTab={ws.activeTab}
+        onSelectTab={ws.setActiveTab}
+        activeClinic={ws.activeClinic}
+        savedProfiles={ws.savedProfiles}
+        busy={ws.busy}
+        onSwitchSector={(sector) => void ws.switchSector(sector)}
+        onSelectSavedProfile={(profile) => void ws.selectSavedProfile(profile)}
+        onOpenAddClinic={ws.openAddClinic}
+        onResetDemo={() => void ws.resetDemoSession()}
+        onLogout={() => {
+          void ws.logout();
+          setUnauthView('landing');
+        }}
+      />
+
+      <main
+        id="top"
+        className="flex-1 max-w-[1320px] w-full mx-auto px-3.5 sm:px-6 py-4 space-y-3"
+      >
+        {ws.errorBanner && (
+          <AlertBanner
+            message={ws.errorBanner}
+            tone="error"
+            onDismiss={ws.clearError}
+          />
+        )}
+
+        {ws.workspaceReady &&
+          ws.activeClinic &&
+          !onboardingDismissed &&
+          (ws.savedProfiles.length === 0 || ws.bookings.length === 0) && (
+            <QuickStartBanner
+              hasSavedProfile={ws.savedProfiles.length > 0}
+              hasBookings={ws.bookings.length > 0}
+              onAddClinic={ws.openAddClinic}
+              onSelectTab={ws.setActiveTab}
+              onDismiss={() => setOnboardingDismissed(true)}
+            />
+          )}
+
+        {!ws.workspaceReady || !ws.activeClinic ? (
+          <TabSkeleton />
+        ) : (
+          <Suspense fallback={<TabSkeleton />}>
+            <div key={ws.activeTab} className="animate-enter">
+              {ws.activeTab === 'simulator' &&
+                (ws.activeSession ? (
+                  <ClientSimulatorTab
+                    config={ws.activeClinic}
+                    session={ws.activeSession}
+                    bookings={ws.bookings}
+                    busy={ws.busy}
+                    onSendMessage={ws.sendClientMessage}
+                    onTriggerEntry={ws.triggerEntry}
+                    onPurgeSession={ws.purgeActiveSession}
+                    onToggleTakeover={ws.toggleTakeover}
+                    onSendPractitionerReply={ws.sendPractitionerReply}
+                    onNotify={ws.notify}
+                  />
+                ) : (
+                  <div className="max-w-xl mx-auto my-12 bg-white dark:bg-[#0F172A] border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-xl p-8 text-center space-y-5">
+                    <div className="w-12 h-12 rounded-2xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto">
+                      <Trash2 className="w-5 h-5" aria-hidden="true" />
+                    </div>
+                    <div className="space-y-1.5">
+                      <h2 className="text-base font-semibold text-[#0F172A] dark:text-slate-50">
+                        Oturum ve randevu kayıtları kalıcı olarak silindi
+                      </h2>
+                      <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                        KVKK Madde 7 veri silme talebi uygulandı. Sohbet geçmişi ve
+                        ilişkili randevular kalıcı olarak kaldırıldı.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={ws.busy}
+                      onClick={() => void ws.resetDemoSession()}
+                      className="px-4 py-2.5 rounded-xl bg-[#0F172A] hover:bg-slate-800 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 text-xs font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                      Yeni Sohbet Başlat
+                    </button>
+                  </div>
+                ))}
+
+              {ws.activeTab === 'practitioner' && (
+                <PractitionerDashboardTab
+                  config={ws.activeClinic}
+                  sessions={ws.sessions}
+                  activeSessionId={ws.activeSessionId}
+                  bookings={ws.bookings}
+                  auditLogs={ws.auditLogs}
+                  busy={ws.busy}
+                  onSelectSession={ws.selectSession}
+                  onToggleTakeover={ws.toggleTakeover}
+                  onSendPractitionerReply={ws.sendPractitionerReply}
+                  onGoToSimulator={() => ws.setActiveTab('simulator')}
+                  onOpenCalendarSettings={() => ws.setActiveTab('wizard')}
+                  onNotify={ws.notify}
+                />
+              )}
+
+              {ws.activeTab === 'sms' && (
+                <SmsReminderQueueTab
+                  config={ws.activeClinic}
+                  sessions={ws.sessions}
+                  bookings={ws.bookings}
+                  smsReminders={ws.smsReminders}
+                  busy={ws.busy}
+                  onDispatchSms={ws.dispatchSms}
+                  onUpdateSmsStatus={ws.updateSmsStatus}
+                  onToggleAuto24h={ws.toggleAuto24hSms}
+                  onSeedSampleBookings={ws.seedSample24hBookings}
+                  onOpenTemplates={() => ws.setActiveTab('templates')}
+                  onGoToSimulator={() => ws.setActiveTab('simulator')}
+                  onNotify={ws.notify}
+                />
+              )}
+
+              {ws.activeTab === 'templates' && (
+                <MessageTemplatesTab
+                  config={ws.activeClinic}
+                  busy={ws.busy}
+                  onSaveConfig={ws.saveConfig}
+                  onNotify={ws.notify}
+                />
+              )}
+
+              {ws.activeTab === 'wizard' && (
+                <SetupWizardTab
+                  config={ws.activeClinic}
+                  savedProfiles={ws.savedProfiles}
+                  bookings={ws.bookings}
+                  createProfileSignal={ws.createProfileSignal}
+                  busy={ws.busy}
+                  onSaveConfig={ws.saveConfig}
+                  onMarkBookingsSynced={ws.markBookingsSynced}
+                  onSelectSavedProfile={ws.selectSavedProfile}
+                  onDeleteSavedProfile={(id) => void ws.deleteSavedProfile(id)}
+                  onTestIntentInSimulator={ws.testIntentInSimulator}
+                  onNotify={ws.notify}
+                />
+              )}
+            </div>
+          </Suspense>
+        )}
+      </main>
+
+      <Toast message={ws.toastMessage} />
+    </div>
+  );
+}

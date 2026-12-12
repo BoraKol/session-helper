@@ -1,0 +1,136 @@
+import { verifySessionToken } from './crypto.js';
+import { getSessionSecret, isProductionRuntime } from './env.js';
+import type { SessionTokenPayload } from './types.js';
+
+export const SESSION_COOKIE_NAME = 'sh_session';
+const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 14; // 14 days
+
+export function jsonResponse(
+  body: unknown,
+  status = 200,
+  extraHeaders?: Record<string, string>
+): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store, no-cache, must-revalidate',
+      ...extraHeaders,
+    },
+  });
+}
+
+export function errorResponse(
+  message: string,
+  status: number,
+  code?: string
+): Response {
+  return jsonResponse({ error: message, ...(code ? { code } : {}) }, status);
+}
+
+export class PayloadTooLargeError extends Error {
+  constructor() {
+    super('İstek boyutu izin verilen sınırı aşıyor.');
+    this.name = 'PayloadTooLargeError';
+  }
+}
+
+export class InvalidJsonError extends Error {
+  constructor() {
+    super('Geçersiz JSON istek gövdesi.');
+    this.name = 'InvalidJsonError';
+  }
+}
+
+export async function readJsonBody<T>(
+  request: Request,
+  maxBytes = 32_768
+): Promise<T> {
+  const raw = await request.text();
+  if (Buffer.byteLength(raw, 'utf8') > maxBytes) {
+    throw new PayloadTooLargeError();
+  }
+  if (!raw.trim()) {
+    throw new InvalidJsonError();
+  }
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    throw new InvalidJsonError();
+  }
+}
+
+export function parseCookie(request: Request, name: string): string | null {
+  const header = request.headers.get('cookie');
+  if (!header) return null;
+  const pairs = header.split(';');
+  for (const part of pairs) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const key = part.slice(0, idx).trim();
+    if (key === name) {
+      return decodeURIComponent(part.slice(idx + 1).trim());
+    }
+  }
+  return null;
+}
+
+export function isSecureRequest(request: Request): boolean {
+  if (isProductionRuntime()) return true;
+  const proto = request.headers.get('x-forwarded-proto');
+  if (proto === 'https') return true;
+  try {
+    return new URL(request.url).protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+export function buildSessionCookie(token: string, secure: boolean): string {
+  const attrs = [
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    'HttpOnly',
+    'Path=/',
+    'SameSite=Lax',
+    `Max-Age=${SESSION_MAX_AGE_SECONDS}`,
+  ];
+  if (secure) attrs.push('Secure');
+  return attrs.join('; ');
+}
+
+export function buildClearSessionCookie(secure: boolean): string {
+  const attrs = [
+    `${SESSION_COOKIE_NAME}=`,
+    'HttpOnly',
+    'Path=/',
+    'SameSite=Lax',
+    'Max-Age=0',
+  ];
+  if (secure) attrs.push('Secure');
+  return attrs.join('; ');
+}
+
+export function getRequestSession(request: Request): SessionTokenPayload | null {
+  const token = parseCookie(request, SESSION_COOKIE_NAME);
+  if (!token) return null;
+  return verifySessionToken(token, getSessionSecret());
+}
+
+/**
+ * Lightweight same-origin check for mutating cookie-authenticated requests.
+ */
+export function isAllowedOrigin(request: Request): boolean {
+  const origin = request.headers.get('origin');
+  if (!origin) return true;
+  try {
+    const reqOrigin = new URL(request.url).origin;
+    return origin === reqOrigin;
+  } catch {
+    return false;
+  }
+}
+
+export function logServerError(scope: string, error: unknown): void {
+  const message = error instanceof Error ? error.message : String(error);
+  console.error(`[SessionHelper:api:${scope}]`, message);
+}

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Session Helper — KVKK Uyumlu WhatsApp Randevu Asistanı</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="theme-color" content="#0F172A" />
+    <meta
+      name="description"
+      content="Danışmanlık, diyetisyen, fizyoterapi ve hizmet işletmeleri için %100 gizlilik odaklı WhatsApp randevu asistanı ve takvim yönetim platformu."
+    />
+    <meta property="og:title" content="Session Helper — KVKK Uyumlu WhatsApp Randevu Asistanı" />
+    <meta
+      property="og:description"
+      content="Dakikalar içinde kurulabilen, dış ücretli API gerektirmeyen WhatsApp randevu asistanı, 24 saatlik SMS kuyruğu ve sıfır-PII takvim yönetimi."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        try {
+          var pref = localStorage.getItem('session-helper-theme');
+          var sysDark =
+            window.matchMedia &&
+            window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var isDark = pref === 'dark' || (pref !== 'light' && sysDark);
+          document.documentElement.classList.toggle('dark', isDark);
+          document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="bg-[#F8FAFC] dark:bg-[#070D19] text-slate-900 dark:text-slate-100 antialiased overflow-x-clip selection:bg-emerald-100 dark:selection:bg-emerald-500/25 selection:text-emerald-950 dark:selection:text-emerald-100">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
