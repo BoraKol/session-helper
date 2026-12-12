@@ -82,12 +82,25 @@ export async function ensureDatabaseSchema(sql = getSqlClient()): Promise<void> 
         )
       `;
       await sql`
+        CREATE TABLE IF NOT EXISTS sh_public_clinics (
+          public_code TEXT PRIMARY KEY,
+          owner_id TEXT NOT NULL REFERENCES sh_users(id) ON DELETE CASCADE,
+          clinic_id TEXT NOT NULL,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          UNIQUE (owner_id, clinic_id)
+        )
+      `;
+      await sql`
         CREATE INDEX IF NOT EXISTS idx_sh_workspaces_updated_at
           ON sh_workspaces (updated_at DESC)
       `;
       await sql`
         CREATE INDEX IF NOT EXISTS idx_sh_auth_tokens_user_purpose
           ON sh_auth_tokens (user_id, purpose)
+      `;
+      await sql`
+        CREATE INDEX IF NOT EXISTS idx_sh_public_clinics_owner
+          ON sh_public_clinics (owner_id)
       `;
     })().catch((err) => {
       schemaReadyPromise = null;

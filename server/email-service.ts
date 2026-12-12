@@ -166,3 +166,54 @@ export async function sendAppointmentReminderEmail(params: {
     text,
   });
 }
+
+export async function sendBookingConfirmationEmail(params: {
+  to: string;
+  businessName: string;
+  practitionerName: string;
+  serviceName: string;
+  bookingCode: string;
+  dateLabel: string;
+  startTime: string;
+  endTime: string;
+  mode: string;
+  meetingLink?: string;
+}): Promise<EmailSendResult> {
+  const safeClinic = escapeHtml(params.businessName);
+  const safeService = escapeHtml(params.serviceName);
+  const safePractitioner = escapeHtml(params.practitionerName || 'Uzman');
+  const safeDate = escapeHtml(params.dateLabel);
+  const safeTime = escapeHtml(`${params.startTime}–${params.endTime}`);
+  const safeMode = escapeHtml(params.mode);
+  const safeCode = escapeHtml(params.bookingCode);
+  const linkBlock =
+    params.mode === 'Online' && params.meetingLink
+      ? `<p style="margin:18px 0;"><a href="${escapeHtml(params.meetingLink)}" style="display:inline-block;padding:10px 18px;background:#10b981;color:#0f172a;text-decoration:none;border-radius:10px;font-weight:700;font-size:13px;">Online Görüşme Bağlantısı</a></p>`
+      : '';
+
+  const html = wrapEmailLayout(
+    `${params.businessName} · Randevunuz Onaylandı`,
+    `<p style="margin-top:0;">Merhaba,</p>
+     <p><strong>${safeClinic}</strong> (${safePractitioner}) ile randevunuz başarıyla oluşturuldu:</p>
+     <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:14px 16px;margin:16px 0;">
+       <div><strong>Randevu Kodu:</strong> ${safeCode}</div>
+       <div style="margin-top:4px;"><strong>Hizmet:</strong> ${safeService} (${safeMode})</div>
+       <div style="margin-top:4px;"><strong>Tarih &amp; Saat:</strong> ${safeDate} · ${safeTime}</div>
+     </div>
+     ${linkBlock}
+     <p style="font-size:12px;color:#64748b;">Randevunuzdan 24 saat önce otomatik hatırlatma e-postası da alacaksınız. KVKK gereği bu iletide hiçbir sağlık veya seans detayı yer almaz.</p>`
+  );
+
+  const text = `Merhaba,\n\n${params.businessName} (${params.practitionerName}) randevunuz onaylandı.\nRandevu Kodu: ${params.bookingCode}\nHizmet: ${params.serviceName} (${params.mode})\nTarih & Saat: ${params.dateLabel} · ${params.startTime}-${params.endTime}${
+    params.mode === 'Online' && params.meetingLink
+      ? `\nGörüşme Bağlantısı: ${params.meetingLink}`
+      : ''
+  }`;
+
+  return sendEmailViaResend({
+    to: params.to,
+    subject: `${params.businessName} — Randevu Onayı (${params.bookingCode})`,
+    html,
+    text,
+  });
+}

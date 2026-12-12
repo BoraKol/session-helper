@@ -16,11 +16,15 @@
     : '905321004500';
 
   var business = ((script && script.getAttribute('data-business')) || '').trim();
-  var label = (script && script.getAttribute('data-label')) || 'WhatsApp Randevu';
+  var customUrl = ((script && script.getAttribute('data-url')) || '').trim();
+  var safeCustomUrl = /^https?:\/\//i.test(customUrl) ? customUrl : '';
+  var label =
+    (script && script.getAttribute('data-label')) ||
+    (safeCustomUrl ? '7/24 Randevu Al' : 'WhatsApp Randevu');
   var text = business
     ? 'Merhaba ' + business + ', web sitenizden yazıyorum. Uygun randevu saatlerini öğrenebilir miyim?'
     : 'Merhaba, web sitenizden yazıyorum. Uygun randevu saatlerini öğrenebilir miyim?';
-  var url = 'https://wa.me/' + wa + '?text=' + encodeURIComponent(text);
+  var url = safeCustomUrl || 'https://wa.me/' + wa + '?text=' + encodeURIComponent(text);
 
   var btn = document.createElement('a');
   btn.href = url;

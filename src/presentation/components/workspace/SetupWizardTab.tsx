@@ -8,6 +8,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  Globe,
   MessageCircle,
   Plus,
   Save,
@@ -34,6 +35,7 @@ import { useCopyFeedback } from '@/presentation/hooks/useCopyFeedback';
 import { cn } from '@/presentation/utils/formatters';
 import { AlertBanner } from '../common/AlertBanner';
 import { ConfirmDialog } from '../common/ConfirmDialog';
+import { saveDemoPublicPreview } from '../public/public-demo-preview';
 import { CalendarSyncSettingsPanel } from './CalendarSyncSettingsPanel';
 
 interface SetupWizardTabProps {
@@ -41,6 +43,7 @@ interface SetupWizardTabProps {
   savedProfiles: BusinessConfig[];
   bookings: BookingRecord[];
   createProfileSignal: number;
+  isCloudAccount?: boolean;
   busy: boolean;
   onSaveConfig: (nextConfig: BusinessConfig) => Promise<void>;
   onMarkBookingsSynced: (bookingIds: string[]) => Promise<void>;
@@ -59,6 +62,7 @@ export default function SetupWizardTab({
   savedProfiles,
   bookings,
   createProfileSignal,
+  isCloudAccount = false,
   busy,
   onSaveConfig,
   onMarkBookingsSynced,
@@ -72,6 +76,7 @@ export default function SetupWizardTab({
   const [creatingNew, setCreatingNew] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [showWidgetCode, setShowWidgetCode] = useState(false);
+  const [qrTarget, setQrTarget] = useState<'public' | 'whatsapp'>('public');
   const [deleteProfileTarget, setDeleteProfileTarget] =
     useState<BusinessConfig | null>(null);
   const qrContainerRef = useRef<HTMLDivElement | null>(null);
@@ -134,7 +139,11 @@ export default function SetupWizardTab({
         practitionerName: draft.practitionerName,
       });
     } else {
-      setDraft(base);
+      setDraft({
+        ...base,
+        id: draft.id,
+        publicCode: draft.publicCode,
+      });
     }
   }
 
@@ -347,7 +356,13 @@ export default function SetupWizardTab({
 
     ctx.fillStyle = '#0F172A';
     ctx.font = '600 18px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText('WhatsApp ile Hızlı Randevu Alın', width / 2, 152);
+    ctx.fillText(
+      qrTarget === 'public'
+        ? '7/24 Hızlı Randevu & Bilgi'
+        : 'WhatsApp ile Hızlı Randevu Alın',
+      width / 2,
+      152
+    );
 
     const qrSize = 320;
     ctx.imageSmoothingEnabled = false;
@@ -356,11 +371,17 @@ export default function SetupWizardTab({
 
     ctx.fillStyle = '#334155';
     ctx.font = '500 15px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText(`+${sanitizedPhone}`, width / 2, 548);
+    ctx.fillText(
+      qrTarget === 'public' ? '7/24 Çevrimiçi Randevu Asistanı' : `+${sanitizedPhone}`,
+      width / 2,
+      548
+    );
     ctx.fillStyle = '#64748B';
     ctx.font = '400 13px "Plus Jakarta Sans", sans-serif';
     ctx.fillText(
-      'Kameranızla okutup tek mesajla uygun saatleri görün',
+      qrTarget === 'public'
+        ? 'Kameranızla okutup müsait saatleri görün ve anında randevu alın'
+        : 'Kameranızla okutup tek mesajla uygun saatleri görün',
       width / 2,
       584
     );
@@ -409,8 +430,26 @@ export default function SetupWizardTab({
     typeof window !== 'undefined'
       ? window.location.origin
       : 'https://session-helper.vercel.app';
+  const livePublicCode =
+    isCloudAccount && config.publicCode ? config.publicCode : '';
+  const effectivePublicCode =
+    livePublicCode || `demo-${(config.id || draft.id || 'klinik').replace(/[^a-z0-9-]/gi, '').toLowerCase()}`;
+  const publicAssistantUrl = `${origin}/?randevu=${encodeURIComponent(effectivePublicCode)}`;
+  const activeQrValue = qrTarget === 'public' ? publicAssistantUrl : qrDeepLink;
+
+  const whatsappAwayText = `Merhaba! Şu an seanstayım veya mesai dışındayım. ${clinicDisplayName} hizmet bilgileri, müsait saatler ve anında randevu oluşturmak için 7/24 açık asistanımıza buradan ulaşabilirsiniz:\n${publicAssistantUrl}`;
+
+  function handleOpenPublicPreview() {
+    if (!livePublicCode) {
+      saveDemoPublicPreview(draft, bookings, effectivePublicCode);
+    }
+    window.open(publicAssistantUrl, '_blank', 'noopener,noreferrer');
+  }
+
   const safeAttrBusiness = clinicDisplayName.replace(/"/g, '&quot;');
-  const widgetSnippet = `<script src="${origin}/widget.js" data-business="${safeAttrBusiness}" data-wa="${sanitizedPhone}" async></script>`;
+  const widgetSnippet = livePublicCode
+    ? `<script src="${origin}/widget.js" data-business="${safeAttrBusiness}" data-url="${publicAssistantUrl}" data-wa="${sanitizedPhone}" async></script>`
+    : `<script src="${origin}/widget.js" data-business="${safeAttrBusiness}" data-wa="${sanitizedPhone}" async></script>`;
 
   return (
     <div className="space-y-6">
@@ -905,6 +944,103 @@ export default function SetupWizardTab({
             </div>
           </div>
 
+          <div className="pt-5 space-y-3.5">
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-sm font-semibold text-[#0F172A] dark:text-slate-100 inline-flex items-center gap-1.5">
+                  <Globe className="w-4 h-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                  7/24 Herkese Açık Danışan Asistan Linki
+                </h2>
+                <span
+                  className={cn(
+                    'px-1.5 py-0.5 rounded-md border text-[10px] font-semibold whitespace-nowrap',
+                    livePublicCode
+                      ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-200/80 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-400'
+                      : 'bg-amber-50 dark:bg-amber-500/15 border-amber-200/80 dark:border-amber-500/30 text-amber-800 dark:text-amber-300'
+                  )}
+                >
+                  {livePublicCode ? 'Gerçek · 7/24 Aktif' : 'Demo Önizleme'}
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+                Meta WhatsApp Business hesabı gerekmeden danışanlarınız bu
+                linkten 7/24 bilgi alıp doğrudan gerçek randevu oluşturabilir.
+              </p>
+            </div>
+
+            <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 space-y-2.5">
+              <p className="text-[11px] font-mono text-slate-700 dark:text-slate-300 break-all select-all">
+                {publicAssistantUrl}
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!livePublicCode) {
+                      saveDemoPublicPreview(draft, bookings, effectivePublicCode);
+                    }
+                    void copy(
+                      'public-link',
+                      publicAssistantUrl,
+                      '7/24 danışan asistan linki'
+                    );
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-[#0F172A] hover:bg-slate-800 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  {copiedId === 'public-link' ? (
+                    <Check className="w-3.5 h-3.5" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  {copiedId === 'public-link' ? 'Kopyalandı' : 'Linki Kopyala'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleOpenPublicPreview}
+                  className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium inline-flex items-center gap-1 transition-colors cursor-pointer"
+                >
+                  Yeni Sekmede Aç
+                  <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+
+            <div className="p-3 rounded-xl bg-emerald-50/60 dark:bg-emerald-500/10 border border-emerald-200/70 dark:border-emerald-500/25 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11.5px] font-semibold text-emerald-950 dark:text-emerald-200">
+                  WhatsApp Business Hazır Karşılama / Dışarıda Mesajı
+                </p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void copy(
+                      'wa-away',
+                      whatsappAwayText,
+                      'WhatsApp Business karşılama mesajı'
+                    )
+                  }
+                  className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-300 hover:underline inline-flex items-center gap-1 cursor-pointer shrink-0"
+                >
+                  {copiedId === 'wa-away' ? (
+                    <Check className="w-3 h-3" />
+                  ) : (
+                    <Copy className="w-3 h-3" />
+                  )}
+                  {copiedId === 'wa-away' ? 'Kopyalandı' : 'Mesajı Kopyala'}
+                </button>
+              </div>
+              <p className="text-[11px] text-emerald-900/90 dark:text-emerald-100/85 whitespace-pre-line leading-relaxed bg-white/80 dark:bg-slate-950/60 rounded-lg p-2.5 border border-emerald-200/50 dark:border-emerald-500/20">
+                {whatsappAwayText}
+              </p>
+              <p className="text-[10.5px] text-emerald-800/80 dark:text-emerald-300/80">
+                Telefonunuzdaki ücretsiz WhatsApp Business uygulamasında{' '}
+                <strong>İşletme Araçları → Dışarıda Mesajı</strong> alanına
+                yapıştırmanız yeterlidir; ulaşamayan danışanlar 7/24 asistanınıza
+                yönlenir.
+              </p>
+            </div>
+          </div>
+
           <div className="pt-5 space-y-4">
             <div>
               <div className="flex items-center gap-2 flex-wrap">
@@ -912,16 +1048,43 @@ export default function SetupWizardTab({
                   Klinik Masa QR Kartı
                 </h2>
                 <span
-                  title="İndirdiğiniz QR kartı telefon kamerasıyla okutulduğunda doğrudan gerçek WhatsApp hattınızı açar."
+                  title="İndirdiğiniz QR kartı telefon kamerasıyla okutulduğunda seçtiğiniz hedefi açar."
                   className="px-1.5 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/80 dark:border-emerald-500/30 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap"
                 >
                   Gerçek · Kullanıma Hazır
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Bekleme alanına koyun; danışanlar kamerasıyla okutup tek mesajla
-                randevu alsın.
+                Bekleme alanına koyun; danışanlar okutup hemen müsait saatleri
+                görsün ve randevu alsın.
               </p>
+
+              <div className="inline-flex items-center gap-1 p-1 mt-2.5 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setQrTarget('public')}
+                  className={cn(
+                    'px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer',
+                    qrTarget === 'public'
+                      ? 'bg-white dark:bg-slate-800 text-emerald-700 dark:text-emerald-300 shadow-xs'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-800'
+                  )}
+                >
+                  7/24 Canlı Asistan (Önerilen)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setQrTarget('whatsapp')}
+                  className={cn(
+                    'px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer',
+                    qrTarget === 'whatsapp'
+                      ? 'bg-white dark:bg-slate-800 text-emerald-700 dark:text-emerald-300 shadow-xs'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-800'
+                  )}
+                >
+                  WhatsApp Sohbeti
+                </button>
+              </div>
             </div>
 
             <div className="flex flex-col sm:flex-row items-center gap-5">
@@ -936,7 +1099,7 @@ export default function SetupWizardTab({
                   className="p-2.5 flex justify-center bg-white"
                 >
                   <QRCodeCanvas
-                    value={qrDeepLink}
+                    value={activeQrValue}
                     size={256}
                     style={{ width: 124, height: 124 }}
                     level="M"
@@ -945,7 +1108,7 @@ export default function SetupWizardTab({
                   />
                 </div>
                 <div className="px-2 pb-1.5 text-center text-[9px] text-slate-400">
-                  WhatsApp ile Randevu
+                  {qrTarget === 'public' ? '7/24 Hızlı Randevu' : 'WhatsApp ile Randevu'}
                 </div>
               </div>
 
@@ -954,7 +1117,7 @@ export default function SetupWizardTab({
                   {draft.businessName.trim() || 'İşletme Adı'}
                 </p>
                 <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                  +{sanitizedPhone}
+                  {qrTarget === 'public' ? '7/24 Asistan Sayfası' : `+${sanitizedPhone}`}
                 </p>
                 <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
                   <button
@@ -965,16 +1128,27 @@ export default function SetupWizardTab({
                     <Download className="w-3.5 h-3.5" aria-hidden="true" />
                     Masa Kartını İndir
                   </button>
-                  <a
-                    href={qrDeepLink}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    title="QR kodunun açacağı gerçek WhatsApp bağlantısını yeni sekmede test edin"
-                    className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium inline-flex items-center gap-1 transition-colors"
-                  >
-                    WhatsApp’ta Aç
-                    <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                  </a>
+                  {qrTarget === 'public' ? (
+                    <button
+                      type="button"
+                      onClick={handleOpenPublicPreview}
+                      className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium inline-flex items-center gap-1 transition-colors cursor-pointer"
+                    >
+                      Asistanı Aç
+                      <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                    </button>
+                  ) : (
+                    <a
+                      href={qrDeepLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title="QR kodunun açacağı gerçek WhatsApp bağlantısını yeni sekmede test edin"
+                      className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium inline-flex items-center gap-1 transition-colors"
+                    >
+                      WhatsApp’ta Aç
+                      <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                    </a>
+                  )}
                   <button
                     type="button"
                     disabled={busy}

@@ -29,6 +29,7 @@ Psikolojik danışmanlık, diyetisyen, fizyoterapi ve bireysel hizmet işletmele
   - Tek mesajla veya tek tıkla **Unutulma Hakkı (KVKK Madde 7)** — oturum, mesaj, randevu ve SMS kuyruğunun kalıcı silinmesi.
   - Tarayıcı içi **Web Crypto API (`AES-256-GCM`, `SHA-256`, `PBKDF2`)** ile yerel şifreleme.
 - **Canlı Uzman Paneli ve Devralma (Human Takeover):** Randevuları uzman veya isimsiz takvim görünümünde filtreleyin, tek tuşla asistanı duraklatıp sohbeti canlı olarak devralın ve gizlilik denetim günlüğünü izleyin.
+- **7/24 Herkese Açık Danışan Bilgi & Randevu Linki (Meta API Gerektirmez):** Her klinik için giriş gerektirmeyen, KVKK korumalı `/?randevu=<kod>` sayfası üretilir. Danışanlar seans bilgilerini ve canlı boş saatleri 7/24 öğrenip doğrudan uzman paneline düşen gerçek randevu oluşturabilir; standart ücretsiz WhatsApp Business "Dışarıda Mesajı" ve Masa QR Kartı ile kusursuz çalışır.
 - **24 Saatlik Otomatik E-posta & Tek Tıkla SMS/WhatsApp Hatırlatma:** Danışan e-postası eklenen onaylı randevular için **Resend Ücretsiz Katman + Vercel Hobby Günlük Cron** ile arka planda insansız 24 saat öncesi KVKK uyumlu e-posta hatırlatması gönderir; ayrıca GSM-7 / UCS-2 segment hesabıyla cihazın yerleşik `sms:` veya `wa.me` uygulaması üzerinden ücretsiz tek tıkla gönderim sunar.
 - **Şifremi Unuttum & E-posta Doğrulama:** Tek kullanımlık (SHA-256 özetli) 30 dakikalık şifre sıfırlama ve 24 saatlik e-posta doğrulama akışları Resend Ücretsiz Katman (ayda 3.000 e-posta) ile sıfır maliyetle çalışır.
 - **Opsiyonel İnsansız WhatsApp Webhook'u (Meta Cloud API 24s Ücretsiz Pencere):** Kendi Meta WhatsApp Business hesabını bağlamak isteyen klinikler için müşteri başlatmalı mesajlara ücretsiz 24 saatlik servis penceresinde KVKK korumalı + Adaptif Gemini otomatik yanıt veren `/api/webhooks/whatsapp` uç noktası hazır gelir.
@@ -44,9 +45,10 @@ Proje, bağımlılık yönü her zaman iç katmana (`Presentation → Applicatio
 
 ```text
 session-helper/
-├── api/                                 # Ücretsiz Vercel Serverless API Uç Noktaları (11 fonksiyon — Hobby limiti: 12)
+├── api/                                 # Ücretsiz Vercel Serverless API Uç Noktaları (12/12 fonksiyon — Hobby limiti: 12)
 │   ├── health.ts                        # GET /api/health — Neon DB, Adaptif Gemini, Resend & WhatsApp durum kontrolü
 │   ├── workspace.ts                     # GET/PUT/DELETE /api/workspace — Sahip izoleli, şifreli çalışma alanı CRUD
+│   ├── public.ts                        # GET/POST /api/public — Girişsiz 7/24 danışan bilgi asistanı & canlı randevu kaydı (Zero-PII)
 │   ├── ai/chat.ts                       # POST /api/ai/chat — Yoğunluk tabanlı adaptif Gemini (>= 3.5-flash) uç noktası
 │   ├── auth/                            # register, login, logout, me, password-reset, verify-email (HttpOnly çerez + tek kullanımlık token)
 │   ├── cron/reminders.ts                # GET /api/cron/reminders — Vercel Hobby günlük cron ile 24s öncesi otomatik e-posta hatırlatması
@@ -54,7 +56,8 @@ session-helper/
 ├── server/                              # Backend Çekirdek Katmanı (Vercel'de endpoint olarak yayınlanmaz)
 │   ├── gemini-router.ts                 # Yoğunluk ölçen (low/medium/high) adaptif model yönlendirici + Circuit Breaker (>= gemini-3.5-flash)
 │   ├── gemini-service.ts                # Resmi @google/genai SDK + yapısal JSON çıktılı KVKK korumalı sohbet servisi
-│   ├── email-service.ts                 # Resend REST API (sıfır ek paket) — şifre sıfırlama, doğrulama ve 24s randevu hatırlatma şablonları
+│   ├── email-service.ts                 # Resend REST API (sıfır ek paket) — şifre sıfırlama, doğrulama, randevu onayı ve 24s hatırlatma
+│   ├── public-scheduling.ts             # Herkese açık 7/24 klinik DTO'su, 7 günlük canlı slot hesabı ve KVKK tıbbi sınır koruması
 │   ├── rate-limit.ts                    # Bellek sınırlı IP bazlı hız sınırlayıcı (ücretsiz kota koruması)
 │   ├── db.ts                            # @neondatabase/serverless istemcisi + otomatik idempotent tablo kurulumu
 │   ├── crypto.ts                        # Node scrypt parola özetleme, HMAC-SHA256 oturum, AES-256-GCM DB PII şifreleme

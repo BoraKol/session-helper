@@ -440,6 +440,46 @@ export function validateBusinessConfig(config: BusinessConfig): {
   return { valid: true };
 }
 
+function slugifyClinicName(raw: string): string {
+  const trMap: Record<string, string> = {
+    ç: 'c',
+    Ç: 'c',
+    ğ: 'g',
+    Ğ: 'g',
+    ı: 'i',
+    İ: 'i',
+    I: 'i',
+    ö: 'o',
+    Ö: 'o',
+    ş: 's',
+    Ş: 's',
+    ü: 'u',
+    Ü: 'u',
+  };
+  return raw
+    .split('')
+    .map((ch) => trMap[ch] ?? ch)
+    .join('')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 22);
+}
+
+function randomSlugSuffix(): string {
+  if (typeof globalThis.crypto?.getRandomValues === 'function') {
+    const bytes = new Uint8Array(4);
+    globalThis.crypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  return Math.floor(0x10000000 + Math.random() * 0xefffffff).toString(16);
+}
+
+export function generatePublicClinicCode(businessName: string): string {
+  const base = slugifyClinicName(businessName) || 'klinik';
+  return `${base}-${randomSlugSuffix()}`;
+}
+
 export function sanitizeBusinessConfig(
   config: BusinessConfig,
   isPreset: boolean
@@ -515,11 +555,18 @@ export function sanitizeBusinessConfig(
     practitionerName,
   });
 
+  const cleanPublicCode =
+    typeof config.publicCode === 'string' &&
+    /^[a-z0-9][a-z0-9-]{4,46}[a-z0-9]$/.test(config.publicCode.trim())
+      ? config.publicCode.trim()
+      : generatePublicClinicCode(businessName);
+
   return {
     id: sanitizeId(
       config.id || (isPreset ? presetClinicId(sector) : `clinic-${Date.now()}`),
       64
     ),
+    publicCode: cleanPublicCode,
     sector,
     businessName: businessName.length >= 2 ? businessName : fallback.businessName,
     practitionerName,

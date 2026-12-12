@@ -25,6 +25,9 @@ const MessageTemplatesTab = lazy(
 const SetupWizardTab = lazy(
   () => import('./components/workspace/SetupWizardTab')
 );
+const PublicBookingPage = lazy(
+  () => import('./components/public/PublicBookingPage')
+);
 
 function TabSkeleton() {
   return (
@@ -36,6 +39,31 @@ function TabSkeleton() {
 }
 
 export default function App() {
+  const [publicClinicCode] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const params = new URLSearchParams(window.location.search);
+    const raw = params.get('randevu') || params.get('klinik');
+    return raw ? raw.trim().toLowerCase() : null;
+  });
+
+  if (publicClinicCode) {
+    return (
+      <Suspense
+        fallback={
+          <div className="min-h-screen bg-dot-grid flex items-center justify-center p-6">
+            <div className="w-8 h-8 rounded-full border-2 border-slate-200 dark:border-slate-700 border-t-[#10B981] animate-spin" />
+          </div>
+        }
+      >
+        <PublicBookingPage publicCode={publicClinicCode} />
+      </Suspense>
+    );
+  }
+
+  return <AuthenticatedWorkspaceApp />;
+}
+
+function AuthenticatedWorkspaceApp() {
   const ws = useWorkspace();
   const [unauthView, setUnauthView] = useState<'landing' | 'auth'>(() => {
     if (typeof window === 'undefined') return 'landing';
@@ -299,6 +327,9 @@ export default function App() {
                   savedProfiles={ws.savedProfiles}
                   bookings={ws.bookings}
                   createProfileSignal={ws.createProfileSignal}
+                  isCloudAccount={
+                    !ws.user.isDemo && ws.storageMode === 'neon-postgres'
+                  }
                   busy={ws.busy}
                   onSaveConfig={ws.saveConfig}
                   onMarkBookingsSynced={ws.markBookingsSynced}

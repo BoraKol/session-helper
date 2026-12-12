@@ -28,6 +28,7 @@ export interface IntakeQuestion {
 
 export interface BusinessConfig {
   id?: string;
+  publicCode?: string;
   sector: SectorKey;
   businessName: string;
   practitionerName: string;

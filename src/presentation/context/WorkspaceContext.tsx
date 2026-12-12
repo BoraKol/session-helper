@@ -244,11 +244,39 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       }
     );
 
+    let lastFocusRefresh = Date.now();
+    const onVisibilityChange = () => {
+      if (
+        document.visibilityState !== 'visible' ||
+        user.isDemo ||
+        backendStatus.mode !== 'neon-postgres'
+      ) {
+        return;
+      }
+      if (Date.now() - lastFocusRefresh < 25_000) return;
+      lastFocusRefresh = Date.now();
+      void workspaceRepository
+        .load(user.id)
+        .then((fresh) => {
+          if (!cancelled && fresh && fresh.clinics.length > 0) {
+            setSnapshot(fresh);
+          }
+        })
+        .catch(() => {});
+    };
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
+
     return () => {
       cancelled = true;
       unsubExternal();
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
     };
-  }, [authReady, user, workspaceRepository, workspaceUseCases]);
+  }, [authReady, user, backendStatus, workspaceRepository, workspaceUseCases]);
 
   const clinics = useMemo(() => snapshot?.clinics ?? [], [snapshot?.clinics]);
   const savedProfiles = useMemo(

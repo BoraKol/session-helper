@@ -7,6 +7,7 @@ import { GET as remindersCronGet } from '../api/cron/reminders.js';
 import { GET as healthGet } from '../api/health.js';
 import { POST as logoutPost } from '../api/auth/logout.js';
 import { GET as meGet } from '../api/auth/me.js';
+import { GET as publicGet, POST as publicPost } from '../api/public.js';
 import {
   GET as whatsappWebhookGet,
   POST as whatsappWebhookPost,
@@ -37,6 +38,15 @@ import {
   parseCookie,
   SESSION_COOKIE_NAME,
 } from '../server/http.js';
+import {
+  buildDeterministicPublicCode,
+  buildDeterministicPublicReply,
+  buildPublicBookingRecords,
+  computePublicSlotsForClinic,
+  extractPublicClinicDto,
+  getIstanbulDateISO,
+  PUBLIC_CODE_RE,
+} from '../server/public-scheduling.js';
 import type { WorkspacePayloadDto } from '../server/types.js';
 
 test('server-crypto: scrypt password hashing & timing-safe verification', async () => {
@@ -440,5 +450,157 @@ test('api-webhooks-whatsapp: verifies Meta challenge handshake and X-Hub-Signatu
     else delete process.env.WHATSAPP_PHONE_NUMBER_ID;
     if (prevSecret !== undefined) process.env.WHATSAPP_APP_SECRET = prevSecret;
     else delete process.env.WHATSAPP_APP_SECRET;
+  }
+});
+
+test('public-scheduling: Zero-PII DTO extraction, conflict-free 7-day slots, KVKK medical guard & booking builder', () => {
+  const code = buildDeterministicPublicCode(
+    'usr_owner1',
+    'clinic-1',
+    'Denge Psikoloji & Şifa'
+  );
+  assert.equal(PUBLIC_CODE_RE.test(code), true);
+  assert.equal(code.startsWith('denge-psikoloji-sifa-'), true);
+
+  const clinic = extractPublicClinicDto(
+    {
+      id: 'clinic-1',
+      businessName: 'Denge Psikoloji',
+      practitionerName: 'Uzm. Elif Aydın',
+      workStart: '09:00',
+      workEnd: '12:00',
+      bufferMinutes: 15,
+      whatsappPhone: '0532 111 22 33',
+      services: [
+        {
+          id: 'srv-1',
+          name: 'Online Ön Görüşme',
+          durationMinutes: 45,
+          mode: 'Online',
+        },
+      ],
+      secretOwnerNote: 'MUST_NOT_LEAK',
+    },
+    code
+  );
+
+  // Strict Zero-PII check: unknown fields are stripped
+  assert.equal('secretOwnerNote' in clinic, false);
+  assert.equal(clinic.services.length, 1);
+
+  const tomorrowISO = getIstanbulDateISO(1);
+  const slotsBefore = computePublicSlotsForClinic({
+    clinic,
+    clinicId: 'clinic-1',
+    allBookings: [],
+    days: 3,
+  });
+  const tomorrowSlotsBefore =
+    slotsBefore['srv-1'].find((d) => d.date === tomorrowISO)?.times ?? [];
+  assert.ok(tomorrowSlotsBefore.includes('09:00'));
+  assert.ok(tomorrowSlotsBefore.includes('10:00'));
+
+  // Confirmed booking at 09:00 must block 09:00 (and buffer) while leaving 10:00 open
+  const slotsAfter = computePublicSlotsForClinic({
+    clinic,
+    clinicId: 'clinic-1',
+    allBookings: [
+      {
+        id: 'bk-1',
+        clinicId: 'clinic-1',
+        date: tomorrowISO,
+        startTime: '09:00',
+        endTime: '09:45',
+        status: 'Onaylandı',
+      },
+    ],
+    days: 3,
+  });
+  const tomorrowSlotsAfter =
+    slotsAfter['srv-1'].find((d) => d.date === tomorrowISO)?.times ?? [];
+  assert.equal(tomorrowSlotsAfter.includes('09:00'), false);
+  assert.equal(tomorrowSlotsAfter.includes('10:00'), true);
+
+  // Medical boundary must catch diagnosis/medication queries deterministically
+  const medicalReply = buildDeterministicPublicReply({
+    clinic,
+    slotsByService: slotsAfter,
+    userMessage: 'Antidepresan dozumu artırdım, tanı koyabilir misiniz?',
+  });
+  assert.equal(medicalReply.medicalGuardTriggered, true);
+  assert.equal(medicalReply.suggestedTime, null);
+
+  const infoReply = buildDeterministicPublicReply({
+    clinic,
+    slotsByService: slotsAfter,
+    userMessage: 'Yarın müsait saatler hangileri?',
+  });
+  assert.equal(infoReply.medicalGuardTriggered, false);
+  assert.ok(infoReply.suggestedTime);
+
+  const { booking, auditLog } = buildPublicBookingRecords({
+    clinic,
+    clinicId: 'clinic-1',
+    service: clinic.services[0],
+    mode: 'Online',
+    date: tomorrowISO,
+    startTime: '10:00',
+    clientName: 'Ayşe Yılmaz',
+    clientPhone: '05321234567',
+    clientEmail: 'AYSE@ORNEK.COM',
+    intakeAnswers: {},
+  });
+  assert.equal(booking.endTime, '10:45');
+  assert.equal(booking.localClientEmail, 'ayse@ornek.com');
+  assert.equal(booking.meetingLink, 'https://meet.google.com/new');
+  assert.equal(auditLog.eventType, 'TAKVIM_SIFIR_PII');
+});
+
+test('api-public: validates public codes, blocks cross-origin CSRF, and handles unconfigured DB cleanly', async () => {
+  const prevDb = process.env.DATABASE_URL;
+  const prevPg = process.env.POSTGRES_URL;
+  delete process.env.DATABASE_URL;
+  delete process.env.POSTGRES_URL;
+
+  try {
+    const badCodeGet = await publicGet(
+      new Request('https://app.example.com/api/public?code=!!invalid')
+    );
+    assert.equal(badCodeGet.status, 400);
+
+    const noDbGet = await publicGet(
+      new Request(
+        'https://app.example.com/api/public?code=denge-psikoloji-12345678'
+      )
+    );
+    assert.equal(noDbGet.status, 503);
+
+    const csrfPost = await publicPost(
+      new Request('https://app.example.com/api/public', {
+        method: 'POST',
+        headers: { origin: 'https://evil.example.net' },
+        body: JSON.stringify({
+          action: 'chat',
+          code: 'denge-psikoloji-12345678',
+          message: 'Merhaba',
+        }),
+      })
+    );
+    assert.equal(csrfPost.status, 403);
+
+    const noDbPost = await publicPost(
+      new Request('https://app.example.com/api/public', {
+        method: 'POST',
+        headers: { origin: 'https://app.example.com' },
+        body: JSON.stringify({
+          action: 'book',
+          code: 'denge-psikoloji-12345678',
+        }),
+      })
+    );
+    assert.equal(noDbPost.status, 503);
+  } finally {
+    if (prevDb !== undefined) process.env.DATABASE_URL = prevDb;
+    if (prevPg !== undefined) process.env.POSTGRES_URL = prevPg;
   }
 });

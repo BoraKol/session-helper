@@ -9,6 +9,10 @@ import {
 } from './crypto.js';
 import { ensureDatabaseSchema, getSqlClient } from './db.js';
 import { getPiiEncryptionKey } from './env.js';
+import {
+  buildDeterministicPublicCode,
+  PUBLIC_CODE_RE,
+} from './public-scheduling.js';
 import type {
   PublicUserDto,
   ServerUserRecord,
@@ -222,6 +226,101 @@ export async function markUserEmailVerified(
   return rows[0] ? toPublicUser(mapUserRow(rows[0])) : null;
 }
 
+interface PublicClinicRow {
+  public_code: string;
+  clinic_id: string;
+}
+
+async function syncPublicClinics(
+  ownerId: string,
+  clinics: Array<Record<string, unknown>>
+): Promise<Array<Record<string, unknown>>> {
+  const sql = getSqlClient();
+  const existingRows = (await sql`
+    SELECT public_code, clinic_id
+    FROM sh_public_clinics
+    WHERE owner_id = ${ownerId}
+  `) as PublicClinicRow[];
+
+  const existingByClinicId = new Map<string, string>();
+  for (const row of existingRows) {
+    existingByClinicId.set(row.clinic_id, row.public_code);
+  }
+
+  const activeClinicIds = new Set<string>();
+  const hydrated: Array<Record<string, unknown>> = [];
+
+  for (const clinic of clinics) {
+    const clinicId =
+      typeof clinic.id === 'string' && clinic.id.trim() ? clinic.id.trim() : '';
+    if (!clinicId) {
+      hydrated.push(clinic);
+      continue;
+    }
+    activeClinicIds.add(clinicId);
+
+    let resolvedCode = existingByClinicId.get(clinicId) || '';
+    if (!resolvedCode) {
+      const requested =
+        typeof clinic.publicCode === 'string' ? clinic.publicCode.trim() : '';
+      const candidate =
+        requested &&
+        !requested.startsWith('demo-') &&
+        PUBLIC_CODE_RE.test(requested)
+          ? requested
+          : buildDeterministicPublicCode(
+              ownerId,
+              clinicId,
+              typeof clinic.businessName === 'string'
+                ? clinic.businessName
+                : 'klinik'
+            );
+
+      const inserted = (await sql`
+        INSERT INTO sh_public_clinics (public_code, owner_id, clinic_id, updated_at)
+        VALUES (${candidate}, ${ownerId}, ${clinicId}, NOW())
+        ON CONFLICT DO NOTHING
+        RETURNING public_code
+      `) as Array<{ public_code: string }>;
+
+      if (inserted[0]?.public_code) {
+        resolvedCode = inserted[0].public_code;
+      } else {
+        const fallbackCode = buildDeterministicPublicCode(
+          ownerId,
+          `${clinicId}:${generateHexToken(3)}`,
+          typeof clinic.businessName === 'string' ? clinic.businessName : 'klinik'
+        );
+        const retry = (await sql`
+          INSERT INTO sh_public_clinics (public_code, owner_id, clinic_id, updated_at)
+          VALUES (${fallbackCode}, ${ownerId}, ${clinicId}, NOW())
+          ON CONFLICT (owner_id, clinic_id) DO UPDATE SET updated_at = NOW()
+          RETURNING public_code
+        `) as Array<{ public_code: string }>;
+        resolvedCode = retry[0]?.public_code || candidate;
+      }
+      existingByClinicId.set(clinicId, resolvedCode);
+    }
+
+    hydrated.push({
+      ...clinic,
+      publicCode: resolvedCode,
+    });
+  }
+
+  // Unpublish clinics deleted by the owner
+  for (const [staleClinicId] of existingByClinicId) {
+    if (!activeClinicIds.has(staleClinicId)) {
+      await sql`
+        DELETE FROM sh_public_clinics
+        WHERE owner_id = ${ownerId} AND clinic_id = ${staleClinicId}
+      `;
+    }
+  }
+
+  return hydrated;
+}
+
 export async function loadUserWorkspace(
   ownerId: string
 ): Promise<{ snapshot: WorkspacePayloadDto; version: number } | null> {
@@ -238,8 +337,13 @@ export async function loadUserWorkspace(
   if (!rows[0] || !rows[0].payload) return null;
 
   const decrypted = decryptWorkspacePii(rows[0].payload, getPiiEncryptionKey());
+  const hydratedClinics = await syncPublicClinics(
+    ownerId,
+    Array.isArray(decrypted.clinics) ? decrypted.clinics : []
+  );
+
   return {
-    snapshot: { ...decrypted, ownerId },
+    snapshot: { ...decrypted, clinics: hydratedClinics, ownerId },
     version: rows[0].version,
   };
 }
@@ -247,12 +351,27 @@ export async function loadUserWorkspace(
 export async function saveUserWorkspace(
   ownerId: string,
   snapshot: WorkspacePayloadDto
-): Promise<{ version: number; updatedAt: string }> {
+): Promise<{
+  version: number;
+  updatedAt: string;
+  publicCodes: Record<string, string>;
+}> {
   const sql = getSqlClient();
   await ensureDatabaseSchema(sql);
 
   const bounded = boundWorkspacePayload(snapshot, ownerId);
-  const encrypted = encryptWorkspacePii(bounded, getPiiEncryptionKey());
+  const hydratedClinics = await syncPublicClinics(ownerId, bounded.clinics);
+  const publicCodes: Record<string, string> = {};
+  for (const c of hydratedClinics) {
+    if (typeof c.id === 'string' && typeof c.publicCode === 'string') {
+      publicCodes[c.id] = c.publicCode;
+    }
+  }
+
+  const encrypted = encryptWorkspacePii(
+    { ...bounded, clinics: hydratedClinics },
+    getPiiEncryptionKey()
+  );
   const serialized = JSON.stringify(encrypted);
 
   const rows = (await sql`
@@ -272,13 +391,76 @@ export async function saveUserWorkspace(
       row?.updated_at instanceof Date
         ? row.updated_at.toISOString()
         : String(row?.updated_at ?? new Date().toISOString()),
+    publicCodes,
   };
 }
 
 export async function deleteUserWorkspace(ownerId: string): Promise<void> {
   const sql = getSqlClient();
   await ensureDatabaseSchema(sql);
+  await sql`DELETE FROM sh_public_clinics WHERE owner_id = ${ownerId}`;
   await sql`DELETE FROM sh_workspaces WHERE owner_id = ${ownerId}`;
+}
+
+export async function findWorkspaceByPublicCode(publicCode: string): Promise<{
+  ownerId: string;
+  clinicId: string;
+  publicCode: string;
+  version: number;
+  snapshot: WorkspacePayloadDto;
+} | null> {
+  const sql = getSqlClient();
+  await ensureDatabaseSchema(sql);
+
+  const rows = (await sql`
+    SELECT p.owner_id, p.clinic_id, p.public_code, w.payload, w.version
+    FROM sh_public_clinics p
+    INNER JOIN sh_workspaces w ON w.owner_id = p.owner_id
+    WHERE p.public_code = ${publicCode}
+    LIMIT 1
+  `) as Array<{
+    owner_id: string;
+    clinic_id: string;
+    public_code: string;
+    payload: WorkspacePayloadDto;
+    version: number;
+  }>;
+
+  const row = rows[0];
+  if (!row || !row.payload) return null;
+
+  return {
+    ownerId: row.owner_id,
+    clinicId: row.clinic_id,
+    publicCode: row.public_code,
+    version: row.version,
+    snapshot: decryptWorkspacePii(row.payload, getPiiEncryptionKey()),
+  };
+}
+
+export async function saveWorkspaceWithOptimisticLock(
+  ownerId: string,
+  expectedVersion: number,
+  snapshot: WorkspacePayloadDto
+): Promise<boolean> {
+  const sql = getSqlClient();
+  await ensureDatabaseSchema(sql);
+
+  const bounded = boundWorkspacePayload(snapshot, ownerId);
+  const encrypted = encryptWorkspacePii(bounded, getPiiEncryptionKey());
+  const serialized = JSON.stringify(encrypted);
+
+  const rows = (await sql`
+    UPDATE sh_workspaces
+    SET payload = ${serialized}::jsonb,
+        version = version + 1,
+        updated_at = NOW()
+    WHERE owner_id = ${ownerId}
+      AND version = ${expectedVersion}
+    RETURNING version
+  `) as Array<{ version: number }>;
+
+  return rows.length > 0;
 }
 
 export async function listWorkspacesForReminderCron(
