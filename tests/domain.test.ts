@@ -27,6 +27,7 @@ import {
   filterConfirmedUnsyncedBookings,
   formatCountdownTR,
   formatSlotRange,
+  formatWorkingDaysLabelTR,
   formatZeroPiiCalendarTitle,
   generateShowcaseReply,
   getAvailableSlots,
@@ -618,4 +619,77 @@ test('concierge workflow regressions: working hours, partial overlap+buffer, and
     nowISO,
   });
   assert.equal(wednesdayRes.createdBooking?.date, '2026-12-16');
+});
+
+test('weekly workingDays & lunchBreak: blocks closed weekdays, skips lunch, and resumes cleanly after break', () => {
+  const weekdayClinic = {
+    ...SECTOR_TEMPLATES.psychology,
+    workStart: '09:00',
+    workEnd: '17:00',
+    bufferMinutes: 15,
+    workingDays: [1, 2, 3, 4, 5], // Mon-Fri only
+    lunchBreak: { enabled: true, start: '12:30', end: '13:30' },
+  };
+
+  assert.equal(formatWorkingDaysLabelTR([1, 2, 3, 4, 5]), 'Hafta içi (Pzt–Cum)');
+  assert.equal(formatWorkingDaysLabelTR([1, 2, 3, 4, 5, 6]), 'Pzt–Cmt');
+  assert.equal(formatWorkingDaysLabelTR([1, 2, 3, 4, 5, 6, 0]), 'Her gün');
+
+  // 2026-12-13 is Sunday -> must return 0 slots
+  const sundaySlots = getAvailableSlots({
+    config: weekdayClinic,
+    date: '2026-12-13',
+    durationMinutes: 45,
+    existingBookings: [],
+  });
+  assert.equal(sundaySlots.length, 0);
+
+  // 2026-12-14 is Monday -> 09:00, 10:00, 11:00 (12:00-12:45 overlaps 12:30 lunch -> resumes at 13:30!)
+  const mondaySlots = getAvailableSlots({
+    config: weekdayClinic,
+    date: '2026-12-14',
+    durationMinutes: 45,
+    existingBookings: [],
+  });
+  const times = mondaySlots.map((s) => s.startTime);
+  assert.ok(times.includes('09:00'));
+  assert.ok(times.includes('11:00'));
+  assert.equal(times.includes('12:00'), false, 'Slot overlapping 12:30 lunch must be blocked');
+  assert.equal(times.includes('12:30'), false);
+  assert.equal(times.includes('13:00'), false);
+  assert.ok(times.includes('13:30'), 'Afternoon slots must resume right after lunch break at 13:30');
+
+  const session: ChatSession = {
+    sessionId: 'sess-lunch',
+    hashedPhone: 'f'.repeat(64),
+    displayPhoneMasked: '+90 532 *** ** 99',
+    localClientName: 'Ece Aydın',
+    consentStatus: 'CONSENT_GRANTED',
+    humanTakeover: false,
+    messages: [],
+    intakeAnswers: {},
+    updatedAt: '2026-12-12T10:00:00.000Z',
+  };
+
+  // Concierge booking during Sunday (closed) must be refused
+  const closedDayMsg = processConciergeMessage({
+    config: weekdayClinic,
+    session,
+    bookings: [],
+    text: 'Pazar 10:00 için online ön görüşme',
+    nowISO: '2026-12-12T10:00:00.000Z',
+  });
+  assert.equal(closedDayMsg.createdBooking, undefined);
+  assert.match(closedDayMsg.newMessages.at(-1)?.text ?? '', /kapalı/i);
+
+  // Concierge booking during lunch break ("Pazartesi 12:45") must be refused
+  const lunchMsg = processConciergeMessage({
+    config: weekdayClinic,
+    session,
+    bookings: [],
+    text: 'Pazartesi 12:45 için online ön görüşme',
+    nowISO: '2026-12-12T10:00:00.000Z',
+  });
+  assert.equal(lunchMsg.createdBooking, undefined);
+  assert.match(lunchMsg.newMessages.at(-1)?.text ?? '', /öğle molamız/i);
 });

@@ -443,6 +443,20 @@ export function validateBusinessConfig(config: BusinessConfig): {
   if (!/^\d{2}:\d{2}$/.test(config.workStart) || !/^\d{2}:\d{2}$/.test(config.workEnd)) {
     return { valid: false, error: 'Çalışma saatleri HH:mm biçiminde olmalıdır.' };
   }
+  if (Array.isArray(config.workingDays) && config.workingDays.length === 0) {
+    return { valid: false, error: 'En az bir çalışma günü seçmelisiniz.' };
+  }
+  if (config.lunchBreak?.enabled) {
+    if (
+      !/^\d{2}:\d{2}$/.test(config.lunchBreak.start || '') ||
+      !/^\d{2}:\d{2}$/.test(config.lunchBreak.end || '')
+    ) {
+      return { valid: false, error: 'Öğle arası saatleri HH:mm biçiminde olmalıdır.' };
+    }
+    if (config.lunchBreak.end <= config.lunchBreak.start) {
+      return { valid: false, error: 'Öğle arası bitiş saati başlangıç saatinden sonra olmalıdır.' };
+    }
+  }
   if (!Array.isArray(config.services) || config.services.length === 0) {
     return { valid: false, error: 'En az bir hizmet tanımlamalısınız.' };
   }
@@ -579,6 +593,28 @@ export function sanitizeBusinessConfig(
       ? config.publicCode.trim()
       : generatePublicClinicCode(businessName);
 
+  const cleanWorkingDays = Array.isArray(config.workingDays)
+    ? Array.from(
+        new Set(
+          config.workingDays.filter(
+            (d): d is number => Number.isInteger(d) && d >= 0 && d <= 6
+          )
+        )
+      )
+    : undefined;
+  const cleanLunchBreak =
+    config.lunchBreak && typeof config.lunchBreak === 'object'
+      ? {
+          enabled: Boolean(config.lunchBreak.enabled),
+          start: /^\d{2}:\d{2}$/.test(config.lunchBreak.start || '')
+            ? config.lunchBreak.start
+            : '12:30',
+          end: /^\d{2}:\d{2}$/.test(config.lunchBreak.end || '')
+            ? config.lunchBreak.end
+            : '13:30',
+        }
+      : undefined;
+
   return {
     id: sanitizeId(
       config.id || (isPreset ? presetClinicId(sector) : `clinic-${Date.now()}`),
@@ -599,6 +635,10 @@ export function sanitizeBusinessConfig(
     workStart,
     workEnd,
     bufferMinutes,
+    ...(cleanWorkingDays && cleanWorkingDays.length > 0
+      ? { workingDays: cleanWorkingDays }
+      : {}),
+    ...(cleanLunchBreak ? { lunchBreak: cleanLunchBreak } : {}),
     services,
     intakeQuestions,
     reminderTemplates: sanitizeReminderTemplates(config.reminderTemplates, defaults),

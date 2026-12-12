@@ -19,9 +19,12 @@ import {
 } from './privacy-guard';
 import {
   createZeroPiiBooking,
+  formatWorkingDaysLabelTR,
   generateSafeId,
   getAvailableSlots,
+  getLunchBreakRange,
   getTomorrowDateISO,
+  isClinicOpenOnDate,
   parseMinutes,
   toLocalDateISO,
 } from './scheduling-service';
@@ -511,8 +514,20 @@ const handleSchedulingIntent: PipelineHandler = (ctx) => {
     return;
   }
 
-  // Exact time selected -> verify working hours & full range overlap (with buffer) before booking!
+  // Exact time selected -> verify working day, working hours, lunch break & full range overlap (with buffer) before booking!
   if (timeWindow.exactTime) {
+    if (!isClinicOpenOnDate(ctx.config, targetDate)) {
+      ctx.sessionPatch.lastToolCall = 'check_availability()';
+      ctx.newMessages.push({
+        id: generateSafeId('m'),
+        sender: 'ai',
+        text: `${formatDateShortTR(targetDate)} kliniğimizin kapalı olduğu bir gündür (${formatWorkingDaysLabelTR(ctx.config.workingDays)}). Çalışma günlerimizden birini yazabilir misiniz?`,
+        timestamp: new Date(ctx.now.getTime() + 10).toISOString(),
+      });
+      ctx.handled = true;
+      return;
+    }
+
     const allSlotsForDay = getAvailableSlots({
       config: ctx.config,
       date: targetDate,
@@ -525,6 +540,7 @@ const handleSchedulingIntent: PipelineHandler = (ctx) => {
     const workStartMin = parseMinutes(ctx.config.workStart || '09:00', 9 * 60);
     const workEndMin = parseMinutes(ctx.config.workEnd || '20:00', 20 * 60);
     const buffer = Math.max(0, ctx.config.bufferMinutes ?? 15);
+    const lunch = getLunchBreakRange(ctx.config);
 
     if (requestedStart < workStartMin || requestedEnd > workEndMin) {
       const alternatives = allSlotsForDay.slice(0, 3).map((s) => s.startTime);
@@ -539,6 +555,19 @@ const handleSchedulingIntent: PipelineHandler = (ctx) => {
         id: generateSafeId('m'),
         sender: 'ai',
         text: `Çalışma saatlerimiz ${ctx.config.workStart}–${ctx.config.workEnd} arasındadır. ${formatDateShortTR(targetDate)} için uygun saatlerimiz: ${alternatives.join(', ') || 'ertesi gün uygun slotlar mevcut'}. Hangisini ayıralım?`,
+        timestamp: new Date(ctx.now.getTime() + 10).toISOString(),
+      });
+      ctx.handled = true;
+      return;
+    }
+
+    if (lunch && requestedStart < lunch.end && requestedEnd > lunch.start) {
+      const alternatives = allSlotsForDay.slice(0, 3).map((s) => s.startTime);
+      ctx.sessionPatch.lastToolCall = 'check_availability()';
+      ctx.newMessages.push({
+        id: generateSafeId('m'),
+        sender: 'ai',
+        text: `${lunch.startLabel}–${lunch.endLabel} arası öğle molamızdır. ${formatDateShortTR(targetDate)} için uygun saatlerimiz: ${alternatives.join(', ') || 'farklı bir gün seçebilirsiniz'}. Hangisini ayıralım?`,
         timestamp: new Date(ctx.now.getTime() + 10).toISOString(),
       });
       ctx.handled = true;
@@ -645,6 +674,17 @@ const handleSchedulingIntent: PipelineHandler = (ctx) => {
   );
 
   if (availableSlots.length === 0) {
+    if (!isClinicOpenOnDate(ctx.config, targetDate)) {
+      ctx.newMessages.push({
+        id: generateSafeId('m'),
+        sender: 'ai',
+        text: `${formatDateShortTR(targetDate)} kliniğimizin kapalı olduğu bir gündür (${formatWorkingDaysLabelTR(ctx.config.workingDays)}). Çalışma günlerimizden biri için uygun saatleri kontrol etmemi ister misiniz?`,
+        timestamp: new Date(ctx.now.getTime() + 10).toISOString(),
+      });
+      ctx.handled = true;
+      return;
+    }
+
     const fallbackSlots = getAvailableSlots({
       config: ctx.config,
       date: targetDate,

@@ -5,6 +5,7 @@ import {
   detectSensitiveMedicalContent,
   getAvailableSlots,
   getTomorrowDateISO,
+  isClinicOpenOnDate,
   toLocalDateISO,
 } from '@/domain/services';
 import { cn } from '@/presentation/utils/formatters';
@@ -359,7 +360,9 @@ export function CreateBookingModal({
 
             {availableSlots.length === 0 ? (
               <p className="text-xs text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-500/10 border border-amber-200/80 dark:border-amber-500/30 rounded-xl px-3 py-2.5">
-                Bu tarihte tüm saatler dolu. Lütfen başka bir tarih seçin.
+                {!isClinicOpenOnDate(config, date)
+                  ? 'Seçili gün kliniğinizin kapalı günü olarak ayarlı. Lütfen açık bir gün seçin.'
+                  : 'Bu tarihte tüm saatler dolu. Lütfen başka bir tarih seçin.'}
               </p>
             ) : (
               <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5 max-h-36 overflow-y-auto pr-0.5">

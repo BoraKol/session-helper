@@ -26,17 +26,21 @@ import type {
 } from '@/domain/entities';
 import {
   buildGreetingForConfig,
+  formatWorkingDaysLabelTR,
   isLegacyPlaceholderWhatsAppPhone,
   normalizeWhatsAppPhone,
   parseMinutes,
   PRESET_ORDER,
   SECTOR_SHORT_LABELS,
   SECTOR_TEMPLATES,
+  WEEKDAY_ORDER_TR,
+  WEEKDAY_SHORT_TR,
 } from '@/domain/services';
 import { useCopyFeedback } from '@/presentation/hooks/useCopyFeedback';
 import { cn } from '@/presentation/utils/formatters';
 import { AlertBanner } from '../common/AlertBanner';
 import { ConfirmDialog } from '../common/ConfirmDialog';
+import { Switch } from '../common/Switch';
 import { saveDemoPublicPreview } from '../public/public-demo-preview';
 import { CalendarSyncSettingsPanel } from './CalendarSyncSettingsPanel';
 
@@ -279,6 +283,22 @@ export default function SetupWizardTab({
       setLocalError('Kapanış saati açılış saatinden sonra olmalıdır.');
       return;
     }
+    if (draft.lunchBreak?.enabled) {
+      const lStart = parseMinutes(draft.lunchBreak.start || '12:30', 12 * 60 + 30);
+      const lEnd = parseMinutes(draft.lunchBreak.end || '13:30', 13 * 60 + 30);
+      const wStart = parseMinutes(draft.workStart, 9 * 60);
+      const wEnd = parseMinutes(draft.workEnd, 18 * 60);
+      if (lEnd <= lStart) {
+        setLocalError('Öğle arası bitiş saati başlangıç saatinden sonra olmalıdır.');
+        return;
+      }
+      if (lStart < wStart || lEnd > wEnd) {
+        setLocalError(
+          'Öğle arası kliniğin açılış ve kapanış saatleri içinde olmalıdır.'
+        );
+        return;
+      }
+    }
 
     try {
       const nextProfile: BusinessConfig = {
@@ -434,6 +454,52 @@ export default function SetupWizardTab({
     } else {
       triggerDownload(card.toDataURL('image/png'), false);
     }
+  }
+
+  const activeWorkingDays = useMemo(
+    () =>
+      Array.isArray(draft.workingDays) && draft.workingDays.length > 0
+        ? draft.workingDays
+        : [...WEEKDAY_ORDER_TR],
+    [draft.workingDays]
+  );
+
+  function toggleWorkingDay(dayNum: number) {
+    setDraft((prev) => {
+      const current =
+        Array.isArray(prev.workingDays) && prev.workingDays.length > 0
+          ? prev.workingDays
+          : [...WEEKDAY_ORDER_TR];
+      if (current.includes(dayNum)) {
+        if (current.length <= 1) return prev; // Keep at least 1 active working day
+        return {
+          ...prev,
+          workingDays: current.filter((d) => d !== dayNum),
+        };
+      }
+      return {
+        ...prev,
+        workingDays: [...current, dayNum],
+      };
+    });
+  }
+
+  function applyWorkingDaysPreset(days: number[]) {
+    setDraft((prev) => ({
+      ...prev,
+      workingDays: days,
+    }));
+  }
+
+  function toggleLunchBreak(enabled: boolean) {
+    setDraft((prev) => ({
+      ...prev,
+      lunchBreak: {
+        enabled,
+        start: prev.lunchBreak?.start || '12:30',
+        end: prev.lunchBreak?.end || '13:30',
+      },
+    }));
   }
 
   const sanitizedPhone = normalizeWhatsAppPhone(draft.whatsappPhone, '');
@@ -768,6 +834,135 @@ export default function SetupWizardTab({
                 <option value={20}>20 dakika</option>
                 <option value={30}>30 dakika</option>
               </select>
+            </div>
+
+            {/* Weekly Working Days */}
+            <div className="rounded-xl bg-slate-50/80 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 p-3.5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="block text-xs font-semibold text-[#0F172A] dark:text-slate-100">
+                    Haftalık Çalışma Günleri
+                  </span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {formatWorkingDaysLabelTR(activeWorkingDays)} · Kapalı günler 7/24
+                    asistanda otomatik gizlenir
+                  </span>
+                </div>
+                <div className="inline-flex items-center gap-1">
+                  {[
+                    { label: 'Hafta İçi', days: [1, 2, 3, 4, 5] },
+                    { label: 'Pzt–Cmt', days: [1, 2, 3, 4, 5, 6] },
+                    { label: '7 Gün', days: [1, 2, 3, 4, 5, 6, 0] },
+                  ].map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => applyWorkingDaysPreset(preset.days)}
+                      className="px-2 py-1 rounded-lg text-[10.5px] font-medium bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-emerald-400 hover:text-emerald-700 dark:hover:text-emerald-300 transition-colors cursor-pointer"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div
+                role="group"
+                aria-label="Haftalık çalışma günleri"
+                className="grid grid-cols-7 gap-1.5"
+              >
+                {WEEKDAY_ORDER_TR.map((dayNum) => {
+                  const isOpen = activeWorkingDays.includes(dayNum);
+                  return (
+                    <button
+                      key={dayNum}
+                      type="button"
+                      aria-pressed={isOpen}
+                      onClick={() => toggleWorkingDay(dayNum)}
+                      className={cn(
+                        'h-9 rounded-xl text-xs font-semibold border transition-all active:scale-[0.97] cursor-pointer',
+                        isOpen
+                          ? 'bg-[#0F172A] dark:bg-emerald-500 text-white dark:text-slate-950 border-[#0F172A] dark:border-emerald-500 shadow-xs'
+                          : 'bg-white dark:bg-slate-900 text-slate-400 dark:text-slate-500 border-slate-200/80 dark:border-slate-800 line-through hover:border-slate-300'
+                      )}
+                    >
+                      {WEEKDAY_SHORT_TR[dayNum]}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Daily Lunch / Midday Break */}
+            <div className="rounded-xl bg-slate-50/80 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 p-3.5 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <span className="block text-xs font-semibold text-[#0F172A] dark:text-slate-100">
+                    Öğle Arası / Gün İçi Mola
+                  </span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Açık olduğunda bu saat aralığına randevu alınmaz.
+                  </span>
+                </div>
+                <Switch
+                  checked={Boolean(draft.lunchBreak?.enabled)}
+                  onChange={toggleLunchBreak}
+                  ariaLabel="Öğle arasını aç veya kapat"
+                />
+              </div>
+
+              {draft.lunchBreak?.enabled && (
+                <div className="grid grid-cols-2 gap-3 pt-1 animate-enter">
+                  <div>
+                    <label
+                      htmlFor="wiz-lunch-start"
+                      className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1"
+                    >
+                      Mola Başlangıcı
+                    </label>
+                    <input
+                      id="wiz-lunch-start"
+                      type="time"
+                      value={draft.lunchBreak.start || '12:30'}
+                      onChange={(e) =>
+                        setDraft((p) => ({
+                          ...p,
+                          lunchBreak: {
+                            enabled: true,
+                            start: e.target.value,
+                            end: p.lunchBreak?.end || '13:30',
+                          },
+                        }))
+                      }
+                      className="w-full h-9 px-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-700/80 text-xs tabular-nums text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="wiz-lunch-end"
+                      className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1"
+                    >
+                      Mola Bitişi
+                    </label>
+                    <input
+                      id="wiz-lunch-end"
+                      type="time"
+                      value={draft.lunchBreak.end || '13:30'}
+                      onChange={(e) =>
+                        setDraft((p) => ({
+                          ...p,
+                          lunchBreak: {
+                            enabled: true,
+                            start: p.lunchBreak?.start || '12:30',
+                            end: e.target.value,
+                          },
+                        }))
+                      }
+                      className="w-full h-9 px-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-700/80 text-xs tabular-nums text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 

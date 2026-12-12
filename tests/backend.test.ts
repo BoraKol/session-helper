@@ -569,6 +569,42 @@ test('public-scheduling: Zero-PII DTO extraction, conflict-free 7-day slots, KVK
   assert.equal(booking.localClientEmail, 'ayse@ornek.com');
   assert.equal(booking.meetingLink, 'https://meet.google.com/new');
   assert.equal(auditLog.eventType, 'TAKVIM_SIFIR_PII');
+
+  // Verify public slot computation respects workingDays (Mon-Fri) & lunchBreak (12:30-13:30)
+  const restrictedClinic = extractPublicClinicDto(
+    {
+      id: 'clinic-weekday',
+      businessName: 'Hafta İçi Kliniği',
+      workStart: '09:00',
+      workEnd: '16:00',
+      bufferMinutes: 15,
+      workingDays: [1, 2, 3, 4, 5],
+      lunchBreak: { enabled: true, start: '12:30', end: '13:30' },
+      services: [
+        { id: 'srv-w', name: 'Seans', durationMinutes: 45, mode: 'Online' },
+      ],
+    },
+    'hafta-ici-12345678'
+  );
+  // Fixed base: Saturday 2026-12-12 08:00 UTC -> Sunday 2026-12-13 must be skipped, Monday 2026-12-14 open
+  const restrictedSlots = computePublicSlotsForClinic({
+    clinic: restrictedClinic,
+    clinicId: 'clinic-weekday',
+    allBookings: [],
+    days: 10,
+    nowMs: Date.UTC(2026, 11, 12, 8, 0, 0),
+  })['srv-w'];
+
+  assert.equal(
+    restrictedSlots.some((d) => d.date === '2026-12-12' || d.date === '2026-12-13'),
+    false,
+    'Closed weekend days must be omitted from public slots'
+  );
+  const mondayPublic = restrictedSlots.find((d) => d.date === '2026-12-14');
+  assert.ok(mondayPublic);
+  assert.equal(mondayPublic.times.includes('12:00'), false);
+  assert.equal(mondayPublic.times.includes('12:30'), false);
+  assert.ok(mondayPublic.times.includes('13:30'));
 });
 
 test('api-public: validates public codes, blocks cross-origin CSRF, and handles unconfigured DB cleanly', async () => {

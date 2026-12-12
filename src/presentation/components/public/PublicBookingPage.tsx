@@ -21,6 +21,7 @@ import {
 import {
   buildGoogleCalendarTemplateUrl,
   formatSlotRange,
+  formatWorkingDaysLabelTR,
   generateBookingCode,
   normalizeWhatsAppPhone,
 } from '@/domain/services';
@@ -552,7 +553,12 @@ export default function PublicBookingPage({ publicCode }: PublicBookingPageProps
                 {data.clinic.practitionerName
                   ? `${data.clinic.practitionerName} · `
                   : ''}
-                Çalışma Saatleri: {data.clinic.workStart} – {data.clinic.workEnd}
+                {formatWorkingDaysLabelTR(data.clinic.workingDays)} ·{' '}
+                {data.clinic.workStart} – {data.clinic.workEnd}
+                {data.clinic.lunchBreak?.enabled &&
+                data.clinic.lunchBreak.end > data.clinic.lunchBreak.start
+                  ? ` (Öğle arası ${data.clinic.lunchBreak.start}–${data.clinic.lunchBreak.end})`
+                  : ''}
               </p>
             </div>
           </div>

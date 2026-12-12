@@ -26,6 +26,12 @@ export interface IntakeQuestion {
   prompt: string;
 }
 
+export interface LunchBreakConfig {
+  enabled: boolean;
+  start: string; // HH:mm
+  end: string;   // HH:mm
+}
+
 export interface BusinessConfig {
   id?: string;
   publicCode?: string;
@@ -40,6 +46,10 @@ export interface BusinessConfig {
   workStart: string; // HH:mm
   workEnd: string;   // HH:mm
   bufferMinutes: number;
+  /** Active JS weekday numbers (0 = Sun .. 6 = Sat). When omitted, all 7 days are open. */
+  workingDays?: number[];
+  /** Optional daily midday / lunch break window blocked from booking. */
+  lunchBreak?: LunchBreakConfig;
   services: ServiceItem[];
   intakeQuestions: IntakeQuestion[];
   reminderTemplates?: ReminderTemplate[];

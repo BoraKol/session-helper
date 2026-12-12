@@ -72,6 +72,64 @@ export function getUpcomingDates(days = 4, baseDate: Date = new Date()): string[
   return out;
 }
 
+export const WEEKDAY_ORDER_TR = [1, 2, 3, 4, 5, 6, 0] as const;
+
+export const WEEKDAY_SHORT_TR: Record<number, string> = {
+  1: 'Pzt',
+  2: 'Sal',
+  3: 'Çar',
+  4: 'Per',
+  5: 'Cum',
+  6: 'Cmt',
+  0: 'Paz',
+};
+
+export function getDateWeekday(dateISO: string): number {
+  const [y, m, d] = dateISO.split('-').map(Number);
+  return new Date(Date.UTC(y || 2026, (m || 1) - 1, d || 1, 12, 0, 0)).getUTCDay();
+}
+
+export function isClinicOpenOnDate(
+  config: Pick<BusinessConfig, 'workingDays'>,
+  dateISO: string
+): boolean {
+  if (!Array.isArray(config.workingDays) || config.workingDays.length === 0) {
+    return true;
+  }
+  return config.workingDays.includes(getDateWeekday(dateISO));
+}
+
+export function getLunchBreakRange(
+  config: Pick<BusinessConfig, 'lunchBreak'>
+): { start: number; end: number; startLabel: string; endLabel: string } | null {
+  const lb = config.lunchBreak;
+  if (!lb?.enabled) return null;
+  const start = parseMinutes(lb.start || '12:30', 12 * 60 + 30);
+  const end = parseMinutes(lb.end || '13:30', 13 * 60 + 30);
+  if (end <= start) return null;
+  return {
+    start,
+    end,
+    startLabel: formatMinutes(start),
+    endLabel: formatMinutes(end),
+  };
+}
+
+export function formatWorkingDaysLabelTR(workingDays?: number[]): string {
+  if (!Array.isArray(workingDays) || workingDays.length === 0 || workingDays.length >= 7) {
+    return 'Her gün';
+  }
+  const set = new Set(workingDays);
+  const ordered = WEEKDAY_ORDER_TR.filter((d) => set.has(d));
+  if (ordered.length === 5 && ordered.every((d, i) => d === [1, 2, 3, 4, 5][i])) {
+    return 'Hafta içi (Pzt–Cum)';
+  }
+  if (ordered.length === 6 && ordered.every((d, i) => d === [1, 2, 3, 4, 5, 6][i])) {
+    return 'Pzt–Cmt';
+  }
+  return ordered.map((d) => WEEKDAY_SHORT_TR[d]).join(', ');
+}
+
 export function getAvailableSlots(params: {
   config: BusinessConfig;
   date: string;
@@ -82,11 +140,16 @@ export function getAvailableSlots(params: {
 }): TimeSlot[] {
   const { config, date, durationMinutes, existingBookings, afterTime, beforeTime } =
     params;
+  if (!isClinicOpenOnDate(config, date)) {
+    return [];
+  }
+
   const startMin = parseMinutes(config.workStart || '09:00', 9 * 60);
   const endMin = parseMinutes(config.workEnd || '20:00', 20 * 60);
   const buffer = Math.max(0, config.bufferMinutes ?? 15);
   const safeDuration = Math.max(10, durationMinutes);
   const step = Math.max(15, safeDuration + buffer);
+  const lunchRange = getLunchBreakRange(config);
 
   const minFilter = afterTime ? parseMinutes(afterTime, startMin) : startMin;
   const maxFilter = beforeTime ? parseMinutes(beforeTime, endMin) : endMin;
@@ -99,20 +162,30 @@ export function getAvailableSlots(params: {
     }));
 
   const slots: TimeSlot[] = [];
-  for (let cursor = startMin; cursor + safeDuration <= endMin; cursor += step) {
+  let cursor = startMin;
+  while (cursor + safeDuration <= endMin) {
     const slotEnd = cursor + safeDuration;
-    if (cursor < minFilter || slotEnd > maxFilter) {
+
+    // Skip midday lunch break cleanly and resume right at lunch end
+    if (lunchRange && cursor < lunchRange.end && slotEnd > lunchRange.start) {
+      cursor = Math.max(cursor + step, lunchRange.end);
       continue;
     }
-    const overlaps = occupiedRanges.some((r) => cursor < r.end && slotEnd > r.start);
-    if (!overlaps) {
-      slots.push({
-        date,
-        startTime: formatMinutes(cursor),
-        endTime: formatMinutes(slotEnd),
-        available: true,
-      });
+
+    if (cursor >= minFilter && slotEnd <= maxFilter) {
+      const overlaps = occupiedRanges.some(
+        (r) => cursor < r.end && slotEnd > r.start
+      );
+      if (!overlaps) {
+        slots.push({
+          date,
+          startTime: formatMinutes(cursor),
+          endTime: formatMinutes(slotEnd),
+          available: true,
+        });
+      }
     }
+    cursor += step;
   }
 
   return slots;

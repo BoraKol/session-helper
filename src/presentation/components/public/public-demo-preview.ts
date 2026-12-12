@@ -38,6 +38,12 @@ export interface PublicClinicProfile {
   workStart: string;
   workEnd: string;
   bufferMinutes: number;
+  workingDays?: number[];
+  lunchBreak?: {
+    enabled: boolean;
+    start: string;
+    end: string;
+  };
   greetingMessage: string;
   services: PublicServiceItem[];
   intakeQuestions: PublicIntakeQuestionItem[];
@@ -88,6 +94,8 @@ export function saveDemoPublicPreview(
       workStart: config.workStart || '09:00',
       workEnd: config.workEnd || '18:00',
       bufferMinutes: config.bufferMinutes ?? 15,
+      ...(config.workingDays ? { workingDays: config.workingDays } : {}),
+      ...(config.lunchBreak ? { lunchBreak: config.lunchBreak } : {}),
       greetingMessage: `Merhaba! Ben ${config.assistantName || 'Mira'}, ${config.businessName.trim() || 'Kliniğimiz'} 7/24 Randevu ve Bilgi Asistanıyım. Hizmetlerimiz, çalışma saatlerimiz veya müsait randevular hakkında sorabilir, sağdaki formdan saniyeler içinde yerinizi ayırtabilirsiniz.`,
       services: config.services.map((s) => ({
         id: s.id,
@@ -101,7 +109,7 @@ export function saveDemoPublicPreview(
       })),
     };
 
-    const upcomingDates = getUpcomingDates(7);
+    const upcomingDates = getUpcomingDates(10);
     const slotsByService: Record<string, PublicDaySlots[]> = {};
     for (const srv of config.services) {
       const days: PublicDaySlots[] = [];

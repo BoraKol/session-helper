@@ -59,6 +59,12 @@ export interface PublicDaySlotsDto {
   times: string[]; // ["09:00", "10:00", ...]
 }
 
+export interface PublicLunchBreakDto {
+  enabled: boolean;
+  start: string;
+  end: string;
+}
+
 export interface PublicClinicDto {
   publicCode: string;
   businessName: string;
@@ -71,6 +77,8 @@ export interface PublicClinicDto {
   workStart: string;
   workEnd: string;
   bufferMinutes: number;
+  workingDays?: number[];
+  lunchBreak?: PublicLunchBreakDto;
   greetingMessage: string;
   services: PublicServiceDto[];
   intakeQuestions: PublicIntakeQuestionDto[];
@@ -245,6 +253,35 @@ export function extractPublicClinicDto(
       ? ''
       : rawWaDigits;
 
+  const rawWorkingDays = Array.isArray(rawClinic.workingDays)
+    ? Array.from(
+        new Set(
+          rawClinic.workingDays.filter(
+            (d): d is number =>
+              typeof d === 'number' && Number.isInteger(d) && d >= 0 && d <= 6
+          )
+        )
+      )
+    : undefined;
+
+  const rawLunch =
+    rawClinic.lunchBreak && typeof rawClinic.lunchBreak === 'object'
+      ? (rawClinic.lunchBreak as Record<string, unknown>)
+      : null;
+  const lunchBreak: PublicLunchBreakDto | undefined = rawLunch
+    ? {
+        enabled: Boolean(rawLunch.enabled),
+        start:
+          typeof rawLunch.start === 'string' && /^\d{2}:\d{2}$/.test(rawLunch.start)
+            ? rawLunch.start
+            : '12:30',
+        end:
+          typeof rawLunch.end === 'string' && /^\d{2}:\d{2}$/.test(rawLunch.end)
+            ? rawLunch.end
+            : '13:30',
+      }
+    : undefined;
+
   return {
     publicCode,
     businessName,
@@ -267,15 +304,59 @@ export function extractPublicClinicDto(
       Number.isFinite(rawClinic.bufferMinutes)
         ? Math.max(0, Math.min(60, Math.round(rawClinic.bufferMinutes)))
         : 15,
+    ...(rawWorkingDays && rawWorkingDays.length > 0
+      ? { workingDays: rawWorkingDays }
+      : {}),
+    ...(lunchBreak ? { lunchBreak } : {}),
     greetingMessage,
     services,
     intakeQuestions,
   };
 }
 
+const PUBLIC_WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
+const PUBLIC_WEEKDAY_SHORT: Record<number, string> = {
+  1: 'Pzt',
+  2: 'Sal',
+  3: 'Çar',
+  4: 'Per',
+  5: 'Cum',
+  6: 'Cmt',
+  0: 'Paz',
+};
+
+export function formatPublicWorkingScheduleLabel(clinic: PublicClinicDto): string {
+  const days = clinic.workingDays;
+  let dayLabel = 'Her gün';
+  if (Array.isArray(days) && days.length > 0 && days.length < 7) {
+    const set = new Set(days);
+    const ordered = PUBLIC_WEEKDAY_ORDER.filter((d) => set.has(d));
+    if (ordered.length === 5 && ordered.every((d, i) => d === [1, 2, 3, 4, 5][i])) {
+      dayLabel = 'Hafta içi (Pzt–Cum)';
+    } else if (
+      ordered.length === 6 &&
+      ordered.every((d, i) => d === [1, 2, 3, 4, 5, 6][i])
+    ) {
+      dayLabel = 'Pzt–Cmt';
+    } else {
+      dayLabel = ordered.map((d) => PUBLIC_WEEKDAY_SHORT[d]).join(', ');
+    }
+  }
+  const lunchLabel =
+    clinic.lunchBreak?.enabled && clinic.lunchBreak.end > clinic.lunchBreak.start
+      ? ` · Öğle arası ${clinic.lunchBreak.start}–${clinic.lunchBreak.end}`
+      : '';
+  return `${dayLabel} · ${clinic.workStart} – ${clinic.workEnd}${lunchLabel}`;
+}
+
+function getDateWeekdayUTC(dateISO: string): number {
+  const [y, m, d] = dateISO.split('-').map(Number);
+  return new Date(Date.UTC(y || 2026, (m || 1) - 1, d || 1, 12, 0, 0)).getUTCDay();
+}
+
 /**
- * Computes Zero-PII live available slots for the next `days` days (starting tomorrow
- * plus remaining future slots today in Istanbul time) per service.
+ * Computes Zero-PII live available slots for the next `days` calendar days (default 10 so Mon–Fri
+ * clinics still display a full week of open booking days) respecting workingDays and lunchBreak.
  */
 export function computePublicSlotsForClinic(params: {
   clinic: PublicClinicDto;
@@ -284,10 +365,18 @@ export function computePublicSlotsForClinic(params: {
   days?: number;
   nowMs?: number;
 }): Record<string, PublicDaySlotsDto[]> {
-  const { clinic, clinicId, allBookings, days = 7, nowMs = Date.now() } = params;
+  const { clinic, clinicId, allBookings, days = 10, nowMs = Date.now() } = params;
   const startMin = parseMinutesSafe(clinic.workStart, 9 * 60);
   const endMin = parseMinutesSafe(clinic.workEnd, 18 * 60);
   const buffer = Math.max(0, clinic.bufferMinutes);
+  const lunchEnabled = Boolean(clinic.lunchBreak?.enabled);
+  const lunchStart = lunchEnabled
+    ? parseMinutesSafe(clinic.lunchBreak?.start || '12:30', 12 * 60 + 30)
+    : -1;
+  const lunchEnd = lunchEnabled
+    ? parseMinutesSafe(clinic.lunchBreak?.end || '13:30', 13 * 60 + 30)
+    : -1;
+  const hasValidLunch = lunchEnabled && lunchEnd > lunchStart;
 
   const clinicBookings = allBookings.filter((b) => {
     const bClinicId =
@@ -301,9 +390,18 @@ export function computePublicSlotsForClinic(params: {
   const nowIstanbulMin =
     istanbulDate.getUTCHours() * 60 + istanbulDate.getUTCMinutes() + 30; // 30m lead time
 
+  const openDaysSet =
+    Array.isArray(clinic.workingDays) && clinic.workingDays.length > 0
+      ? new Set(clinic.workingDays)
+      : null;
+
   const dateList: string[] = [];
   for (let offset = 0; offset < days; offset++) {
-    dateList.push(getIstanbulDateISO(offset, nowMs));
+    const iso = getIstanbulDateISO(offset, nowMs);
+    if (openDaysSet && !openDaysSet.has(getDateWeekdayUTC(iso))) {
+      continue;
+    }
+    dateList.push(iso);
   }
 
   const slotsByService: Record<string, PublicDaySlotsDto[]> = {};
@@ -322,15 +420,22 @@ export function computePublicSlotsForClinic(params: {
         }));
 
       const times: string[] = [];
-      for (let cursor = startMin; cursor + safeDuration <= endMin; cursor += step) {
-        if (dateISO === todayISO && cursor < nowIstanbulMin) {
+      let cursor = startMin;
+      while (cursor + safeDuration <= endMin) {
+        const slotEnd = cursor + safeDuration;
+        if (hasValidLunch && cursor < lunchEnd && slotEnd > lunchStart) {
+          cursor = Math.max(cursor + step, lunchEnd);
           continue;
         }
-        const slotEnd = cursor + safeDuration;
-        const overlaps = occupied.some((r) => cursor < r.end && slotEnd > r.start);
-        if (!overlaps) {
-          times.push(formatMinutesSafe(cursor));
+        if (!(dateISO === todayISO && cursor < nowIstanbulMin)) {
+          const overlaps = occupied.some(
+            (r) => cursor < r.end && slotEnd > r.start
+          );
+          if (!overlaps) {
+            times.push(formatMinutesSafe(cursor));
+          }
         }
+        cursor += step;
       }
 
       if (times.length > 0) {
@@ -391,9 +496,9 @@ export function buildDeterministicPublicReply(params: {
     };
   }
 
-  if (/(çalışma|saat kaç|açık|kapanış|mesai)/.test(lower)) {
+  if (/(çalışma|saat kaç|açık|kapanış|mesai|hangi gün|öğle)/.test(lower)) {
     return {
-      replyText: `${clinic.businessName} çalışma saatleri ${clinic.workStart} – ${clinic.workEnd} arasındadır (seans arası ${clinic.bufferMinutes} dk mola).${
+      replyText: `${clinic.businessName} çalışma düzenimiz: ${formatPublicWorkingScheduleLabel(clinic)} (seans arası ${clinic.bufferMinutes} dk mola).${
         nextDay && nextTime
           ? ` En yakın boş saatimiz ${nextDay.dateLabel} ${nextTime}.`
           : ''

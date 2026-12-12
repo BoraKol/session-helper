@@ -22,6 +22,7 @@ import {
   containsSensitiveMedicalTerms,
   extractPublicClinicDto,
   formatIstanbulDateLabel,
+  formatPublicWorkingScheduleLabel,
   PUBLIC_CODE_RE,
 } from '../server/public-scheduling.js';
 import { extractClientIp, MemoryRateLimiter } from '../server/rate-limit.js';
@@ -111,7 +112,7 @@ export async function GET(request: Request): Promise<Response> {
       clinic,
       clinicId: found.clinicId,
       allBookings: found.snapshot.bookings ?? [],
-      days: 7,
+      days: 10,
     });
 
     return jsonResponse({
@@ -238,7 +239,7 @@ export async function POST(request: Request): Promise<Response> {
             businessName: clinic.businessName,
             sector: clinic.sector,
             practitionerName: clinic.practitionerName || 'Uzman',
-            workingHoursLabel: `${clinic.workStart} – ${clinic.workEnd}`,
+            workingHoursLabel: formatPublicWorkingScheduleLabel(clinic),
             services: clinic.services.map((s) => ({
               name: s.name,
               durationMinutes: s.durationMinutes,
