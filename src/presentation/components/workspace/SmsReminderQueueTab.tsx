@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   BellRing,
@@ -122,6 +122,7 @@ export default function SmsReminderQueueTab({
   const [selectedId, setSelectedId] = useState<string>('');
   const [customDrafts, setCustomDrafts] = useState<Record<string, string>>({});
   const [dispatchError, setDispatchError] = useState<string | null>(null);
+  const previewAsideRef = useRef<HTMLElement | null>(null);
   const debouncedSearch = useDebouncedValue(searchQuery, 120);
   const { copiedId, copy } = useCopyFeedback(onNotify);
 
@@ -540,6 +541,15 @@ export default function SmsReminderQueueTab({
                         onClick={() => {
                           setSelectedId(item.reminderId);
                           setDispatchError(null);
+                          if (
+                            typeof window !== 'undefined' &&
+                            window.innerWidth < 1024
+                          ) {
+                            previewAsideRef.current?.scrollIntoView({
+                              behavior: 'smooth',
+                              block: 'start',
+                            });
+                          }
                         }}
                         aria-label={`${item.booking.localClientName} SMS önizlemesini aç`}
                         className="text-left min-w-0 flex-1 space-y-1 cursor-pointer group"
@@ -649,8 +659,9 @@ export default function SmsReminderQueueTab({
 
         {/* Right: Sticky SMS Preview & Free Dispatch Panel */}
         <aside
+          ref={previewAsideRef}
           aria-label="SMS önizleme ve gönderim paneli"
-          className="lg:col-span-5 lg:sticky lg:top-20 bg-white dark:bg-[#0F172A] border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-xl shadow-slate-900/[0.04] dark:shadow-black/40 overflow-hidden"
+          className="lg:col-span-5 lg:sticky lg:top-20 scroll-mt-20 bg-white dark:bg-[#0F172A] border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-xl shadow-slate-900/[0.04] dark:shadow-black/40 overflow-hidden"
         >
           {!selectedItem ? (
             <div className="p-8 text-center space-y-2">
@@ -749,7 +760,7 @@ export default function SmsReminderQueueTab({
                       }));
                     }}
                     className={cn(
-                      'w-full p-3 rounded-xl border text-xs leading-relaxed text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 transition-colors resize-y',
+                      'w-full p-3 rounded-xl border text-sm sm:text-xs leading-relaxed text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 transition-colors resize-y',
                       selectedItem.stage === 'dispatched'
                         ? 'bg-slate-100/80 dark:bg-slate-900/60 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 cursor-default'
                         : activeValidation.valid

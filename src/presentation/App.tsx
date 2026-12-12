@@ -77,9 +77,17 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col bg-dot-grid text-slate-900 dark:text-slate-100">
+      <a
+        href="#top"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:px-3.5 focus:py-2 focus:rounded-xl focus:bg-[#0F172A] focus:text-white focus:text-xs focus:font-semibold focus:shadow-lg"
+      >
+        İçeriğe geç
+      </a>
       <WorkspaceHeader
         user={ws.user}
         activeTab={ws.activeTab}
+        activeBookingsCount={ws.activeBookingsCount}
+        dueSmsCount={ws.dueSmsCount}
         onSelectTab={ws.setActiveTab}
         activeClinic={ws.activeClinic}
         savedProfiles={ws.savedProfiles}
@@ -88,6 +96,11 @@ export default function App() {
         onSelectSavedProfile={(profile) => void ws.selectSavedProfile(profile)}
         onOpenAddClinic={ws.openAddClinic}
         onResetDemo={() => void ws.resetDemoSession()}
+        onUpgradeFromDemo={() => {
+          void ws.logout();
+          setAuthMode('register');
+          setUnauthView('auth');
+        }}
         onLogout={() => {
           void ws.logout();
           setUnauthView('landing');
@@ -175,6 +188,7 @@ export default function App() {
                   onSelectSession={ws.selectSession}
                   onToggleTakeover={ws.toggleTakeover}
                   onSendPractitionerReply={ws.sendPractitionerReply}
+                  onUpdateBookingStatus={ws.updateBookingStatus}
                   onGoToSimulator={() => ws.setActiveTab('simulator')}
                   onOpenCalendarSettings={() => ws.setActiveTab('wizard')}
                   onNotify={ws.notify}
@@ -227,7 +241,7 @@ export default function App() {
         )}
       </main>
 
-      <Toast message={ws.toastMessage} />
+      <Toast message={ws.toastMessage} onDismiss={ws.clearToast} />
     </div>
   );
 }

@@ -24,7 +24,7 @@ import type {
   WorkspaceSnapshot,
 } from '@/domain/entities';
 import type { AiRuntimeStatus, StorageMode } from '@/domain/ports';
-import { presetClinicId } from '@/domain/services';
+import { buildSmsReminderQueue, presetClinicId } from '@/domain/services';
 
 export type WorkspaceTab =
   | 'simulator'
@@ -57,7 +57,10 @@ interface WorkspaceContextValue {
   errorBanner: string | null;
   clearError: () => void;
   toastMessage: string | null;
+  clearToast: () => void;
   notify: (message: string) => void;
+  activeBookingsCount: number;
+  dueSmsCount: number;
   enterDemo: () => Promise<void>;
   logout: () => Promise<void>;
   switchSector: (sector: SectorKey) => Promise<void>;
@@ -87,6 +90,10 @@ interface WorkspaceContextValue {
   toggleAuto24hSms: (enabled: boolean) => Promise<void>;
   seedSample24hBookings: () => Promise<void>;
   markBookingsSynced: (bookingIds: string[]) => Promise<void>;
+  updateBookingStatus: (
+    bookingId: string,
+    nextStatus: 'Onaylandı' | 'İptal Edildi'
+  ) => Promise<void>;
 }
 
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
@@ -138,6 +145,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const clearError = useCallback(() => setErrorBanner(null), []);
+  const clearToast = useCallback(() => setToastMessage(null), []);
 
   useEffect(() => {
     if (!toastMessage) return;
@@ -252,6 +260,21 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [snapshot?.smsReminders]
   );
   const auditLogs = useMemo(() => snapshot?.auditLogs ?? [], [snapshot?.auditLogs]);
+
+  const activeBookingsCount = useMemo(
+    () => bookings.filter((b) => b.status === 'Onaylandı').length,
+    [bookings]
+  );
+
+  const dueSmsCount = useMemo(() => {
+    if (!activeClinic || activeBookingsCount === 0) return 0;
+    return buildSmsReminderQueue({
+      bookings,
+      sessions,
+      config: activeClinic,
+      persistedReminders: smsReminders,
+    }).summary.dueNowCount;
+  }, [activeClinic, activeBookingsCount, bookings, sessions, smsReminders]);
 
   const runAction = useCallback(
     async <T,>(
@@ -551,6 +574,26 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [snapshot, workspaceUseCases]
   );
 
+  const updateBookingStatus = useCallback(
+    async (bookingId: string, nextStatus: 'Onaylandı' | 'İptal Edildi') => {
+      if (!snapshot) return;
+      await runAction(async () => {
+        const next = await workspaceUseCases.updateBookingStatus(
+          snapshot,
+          bookingId,
+          nextStatus
+        );
+        setSnapshot(next);
+        notify(
+          nextStatus === 'İptal Edildi'
+            ? 'Randevu iptal edildi; saat takvimde yeniden açıldı.'
+            : 'Randevu yeniden onaylandı.'
+        );
+      }, 'Randevu durumu güncellenemedi.').catch(() => {});
+    },
+    [snapshot, runAction, workspaceUseCases, notify]
+  );
+
   const value = useMemo<WorkspaceContextValue>(
     () => ({
       authReady,
@@ -576,7 +619,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       errorBanner,
       clearError,
       toastMessage,
+      clearToast,
       notify,
+      activeBookingsCount,
+      dueSmsCount,
       enterDemo,
       logout,
       switchSector,
@@ -596,6 +642,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       toggleAuto24hSms,
       seedSample24hBookings,
       markBookingsSynced,
+      updateBookingStatus,
     }),
     [
       authReady,
@@ -620,7 +667,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       errorBanner,
       clearError,
       toastMessage,
+      clearToast,
       notify,
+      activeBookingsCount,
+      dueSmsCount,
       enterDemo,
       logout,
       switchSector,
@@ -640,6 +690,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       toggleAuto24hSms,
       seedSample24hBookings,
       markBookingsSynced,
+      updateBookingStatus,
     ]
   );
 

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   CalendarPlus,
   Check,
@@ -7,9 +7,11 @@ import {
   Eye,
   EyeOff,
   MessageSquare,
+  RotateCcw,
   Send,
   ShieldCheck,
   Video,
+  XCircle,
 } from 'lucide-react';
 import { appContainer } from '@/application/container';
 import type {
@@ -28,6 +30,7 @@ import { useCopyFeedback } from '@/presentation/hooks/useCopyFeedback';
 import { useDebouncedValue } from '@/presentation/hooks/useDebouncedValue';
 import { useWorkerDerived } from '@/presentation/hooks/useWorkerDerived';
 import { cn, formatDateTR, formatTimeTR } from '@/presentation/utils/formatters';
+import { ConfirmDialog } from '../common/ConfirmDialog';
 import { MetricsBar, type MetricItem } from '../common/MetricsBar';
 import { SearchInput } from '../common/SearchInput';
 
@@ -41,6 +44,10 @@ interface PractitionerDashboardTabProps {
   onSelectSession: (sessionId: string) => Promise<void>;
   onToggleTakeover: (sessionId: string, enabled: boolean) => Promise<void>;
   onSendPractitionerReply: (sessionId: string, text: string) => Promise<void>;
+  onUpdateBookingStatus: (
+    bookingId: string,
+    nextStatus: 'Onaylandı' | 'İptal Edildi'
+  ) => Promise<void>;
   onGoToSimulator: () => void;
   onOpenCalendarSettings?: () => void;
   onNotify?: (message: string) => void;
@@ -71,6 +78,7 @@ export default function PractitionerDashboardTab({
   onSelectSession,
   onToggleTakeover,
   onSendPractitionerReply,
+  onUpdateBookingStatus,
   onGoToSimulator,
   onOpenCalendarSettings,
   onNotify,
@@ -79,8 +87,22 @@ export default function PractitionerDashboardTab({
   const [modeFilter, setModeFilter] = useState<ModeFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [practitionerReply, setPractitionerReply] = useState('');
+  const [cancelTarget, setCancelTarget] = useState<BookingRecord | null>(null);
+  const takeoverAsideRef = useRef<HTMLElement | null>(null);
+  const replyInputRef = useRef<HTMLInputElement | null>(null);
   const debouncedQuery = useDebouncedValue(searchQuery, 120);
   const { copiedId, copy } = useCopyFeedback(onNotify);
+
+  function handleSelectSessionWithScroll(sessionId: string) {
+    void onSelectSession(sessionId);
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+      takeoverAsideRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      });
+    }
+    window.setTimeout(() => replyInputRef.current?.focus(), 180);
+  }
 
   const selectedSession =
     sessions.find((s) => s.sessionId === activeSessionId) ?? sessions[0];
@@ -297,17 +319,32 @@ export default function PractitionerDashboardTab({
           </div>
 
           {filteredBookings.length === 0 ? (
-            <div className="py-12 text-center border border-dashed border-slate-200 dark:border-slate-700/80 rounded-xl">
+            <div className="py-12 px-4 text-center border border-dashed border-slate-200 dark:border-slate-700/80 rounded-xl space-y-2.5">
               <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
-                Henüz eşleşen bir randevu yok.
+                {bookings.length > 0
+                  ? 'Arama veya filtreyle eşleşen bir randevu bulunamadı.'
+                  : 'Henüz kayıtlı bir randevu bulunmuyor.'}
               </p>
-              <button
-                type="button"
-                onClick={onGoToSimulator}
-                className="mt-3 px-4 py-2 text-xs font-medium bg-[#0F172A] dark:bg-emerald-500 text-white dark:text-slate-950 rounded-xl hover:bg-slate-800 dark:hover:bg-emerald-400 cursor-pointer transition-colors"
-              >
-                Simülatörden Randevu Oluştur
-              </button>
+              {bookings.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setModeFilter('all');
+                  }}
+                  className="px-4 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 rounded-xl cursor-pointer transition-colors"
+                >
+                  Filtreleri Temizle
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onGoToSimulator}
+                  className="px-4 py-2 text-xs font-medium bg-[#0F172A] dark:bg-emerald-500 text-white dark:text-slate-950 rounded-xl hover:bg-slate-800 dark:hover:bg-emerald-400 cursor-pointer transition-colors"
+                >
+                  Randevu Akışından Oluştur
+                </button>
+              )}
             </div>
           ) : (
             <div className="divide-y divide-slate-100 dark:divide-slate-800 border-t border-slate-100 dark:border-slate-800">
@@ -315,11 +352,13 @@ export default function PractitionerDashboardTab({
                 const intakeEntries = Object.entries(booking.intakeAnswers);
                 const isSelected =
                   booking.sessionId === selectedSession?.sessionId;
+                const isCancelled = booking.status === 'İptal Edildi';
                 return (
                   <article
                     key={booking.id}
                     className={cn(
                       'py-3.5 px-2.5 -mx-2.5 rounded-xl transition-colors space-y-2',
+                      isCancelled && 'opacity-70',
                       isSelected
                         ? 'bg-emerald-50/45 dark:bg-emerald-500/10'
                         : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/50'
@@ -327,7 +366,12 @@ export default function PractitionerDashboardTab({
                   >
                     <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2">
                       <div className="min-w-0">
-                        <h2 className="text-sm font-semibold text-[#0F172A] dark:text-slate-50 truncate">
+                        <h2
+                          className={cn(
+                            'text-sm font-semibold text-[#0F172A] dark:text-slate-50 truncate',
+                            isCancelled && 'line-through decoration-slate-400'
+                          )}
+                        >
                           {calendarView === 'local'
                             ? `${booking.localClientName} · ${booking.serviceName}`
                             : `${booking.serviceName} · İsim Gizli`}
@@ -335,7 +379,14 @@ export default function PractitionerDashboardTab({
                         <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
                           {formatDateTR(booking.date)} · {booking.startTime}–
                           {booking.endTime} · {booking.mode} ·{' '}
-                          <span className="text-emerald-600 dark:text-emerald-400 font-medium">
+                          <span
+                            className={cn(
+                              'font-medium',
+                              isCancelled
+                                ? 'text-rose-600 dark:text-rose-400'
+                                : 'text-emerald-600 dark:text-emerald-400'
+                            )}
+                          >
                             {booking.status}
                           </span>
                         </p>
@@ -344,7 +395,9 @@ export default function PractitionerDashboardTab({
                       <div className="flex flex-wrap items-center gap-3 shrink-0">
                         <button
                           type="button"
-                          onClick={() => void onSelectSession(booking.sessionId)}
+                          onClick={() =>
+                            handleSelectSessionWithScroll(booking.sessionId)
+                          }
                           className={cn(
                             'inline-flex items-center gap-1 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors',
                             isSelected
@@ -355,35 +408,39 @@ export default function PractitionerDashboardTab({
                           <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
                           {isSelected ? 'Seçili' : 'Mesaj Yaz'}
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            downloadBookingIcsFile(
-                              booking,
-                              config.businessName,
-                              config.calendarSync
-                            );
-                            onNotify?.('Takvim daveti (.ics) indirildi.');
-                          }}
-                          className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-50 whitespace-nowrap transition-colors cursor-pointer"
-                        >
-                          <CalendarPlus className="w-3.5 h-3.5" aria-hidden="true" />
-                          .ics
-                        </button>
-                        <a
-                          href={buildGoogleCalendarTemplateUrl(
-                            booking,
-                            config.businessName,
-                            config.calendarSync
-                          )}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-emerald-700 dark:hover:text-emerald-400 whitespace-nowrap transition-colors"
-                        >
-                          Google Takvim
-                          <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                        </a>
-                        {booking.meetingLink && (
+                        {!isCancelled && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                downloadBookingIcsFile(
+                                  booking,
+                                  config.businessName,
+                                  config.calendarSync
+                                );
+                                onNotify?.('Takvim daveti indirildi.');
+                              }}
+                              className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-50 whitespace-nowrap transition-colors cursor-pointer"
+                            >
+                              <CalendarPlus className="w-3.5 h-3.5" aria-hidden="true" />
+                              Takvim
+                            </button>
+                            <a
+                              href={buildGoogleCalendarTemplateUrl(
+                                booking,
+                                config.businessName,
+                                config.calendarSync
+                              )}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-emerald-700 dark:hover:text-emerald-400 whitespace-nowrap transition-colors"
+                            >
+                              Google Takvim
+                              <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                            </a>
+                          </>
+                        )}
+                        {booking.meetingLink && !isCancelled && (
                           <div className="inline-flex items-center gap-1.5 shrink-0">
                             <button
                               type="button"
@@ -417,6 +474,29 @@ export default function PractitionerDashboardTab({
                             </a>
                           </div>
                         )}
+                        {isCancelled ? (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              void onUpdateBookingStatus(booking.id, 'Onaylandı')
+                            }
+                            className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:text-emerald-900 whitespace-nowrap cursor-pointer disabled:opacity-50"
+                          >
+                            <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                            Yeniden Onayla
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setCancelTarget(booking)}
+                            className="inline-flex items-center gap-1 text-xs font-medium text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 whitespace-nowrap cursor-pointer transition-colors disabled:opacity-50"
+                          >
+                            <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                            İptal Et
+                          </button>
+                        )}
                       </div>
                     </div>
 
@@ -447,7 +527,10 @@ export default function PractitionerDashboardTab({
         </section>
 
         {/* Right: Takeover + Privacy Audit */}
-        <aside className="lg:col-span-5 bg-white dark:bg-[#0F172A] border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-xl shadow-slate-900/[0.04] dark:shadow-black/40 p-4 sm:p-6 divide-y divide-slate-100 dark:divide-slate-800 space-y-6">
+        <aside
+          ref={takeoverAsideRef}
+          className="lg:col-span-5 bg-white dark:bg-[#0F172A] border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-xl shadow-slate-900/[0.04] dark:shadow-black/40 p-4 sm:p-6 divide-y divide-slate-100 dark:divide-slate-800 space-y-6 scroll-mt-20"
+        >
           <div className="space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-base font-semibold tracking-tight text-[#0F172A] dark:text-slate-50">
@@ -590,12 +673,13 @@ export default function PractitionerDashboardTab({
                     Doğrudan mesaj yazın
                   </label>
                   <input
+                    ref={replyInputRef}
                     id="practitioner-direct-reply"
                     type="text"
                     value={practitionerReply}
                     onChange={(e) => setPractitionerReply(e.target.value)}
                     placeholder="Danışana doğrudan yanıt yazın..."
-                    className="flex-1 min-w-0 h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-700/80 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-500 transition-colors"
+                    className="flex-1 min-w-0 h-10 sm:h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-700/80 text-sm sm:text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-500 transition-colors"
                   />
                   <button
                     type="submit"
@@ -622,28 +706,55 @@ export default function PractitionerDashboardTab({
               </h2>
             </div>
             <div className="space-y-2.5 max-h-[240px] overflow-y-auto pr-1">
-              {auditLogs.slice(0, 8).map((log) => (
-                <div
-                  key={log.id}
-                  className="flex items-start justify-between gap-3 text-xs"
-                >
-                  <div className="min-w-0">
-                    <p className="font-medium text-slate-800 dark:text-slate-200">
-                      {HUMAN_AUDIT_TITLES[log.eventType]}
-                    </p>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                      {log.summary}
-                    </p>
+              {auditLogs.length === 0 ? (
+                <p className="text-xs text-slate-400 dark:text-slate-500">
+                  Henüz kayıtlı bir işlem bulunmuyor.
+                </p>
+              ) : (
+                auditLogs.slice(0, 8).map((log) => (
+                  <div
+                    key={log.id}
+                    className="flex items-start justify-between gap-3 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-medium text-slate-800 dark:text-slate-200">
+                        {HUMAN_AUDIT_TITLES[log.eventType]}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                        {log.summary}
+                      </p>
+                    </div>
+                    <span className="text-[11px] text-slate-400 dark:text-slate-500 tabular-nums shrink-0">
+                      {formatTimeTR(log.timestamp)}
+                    </span>
                   </div>
-                  <span className="text-[11px] text-slate-400 dark:text-slate-500 tabular-nums shrink-0">
-                    {formatTimeTR(log.timestamp)}
-                  </span>
-                </div>
-              ))}
+                ))
+              )}
             </div>
           </div>
         </aside>
       </div>
+
+      <ConfirmDialog
+        open={Boolean(cancelTarget)}
+        title="Randevu iptal edilsin mi?"
+        description={
+          cancelTarget
+            ? `${cancelTarget.localClientName} için ${formatDateTR(cancelTarget.date)} ${cancelTarget.startTime} (${cancelTarget.serviceName}) randevusu iptal edilecek ve saat takvimde yeniden müsait hale gelecektir.`
+            : ''
+        }
+        confirmLabel="Randevuyu İptal Et"
+        tone="danger"
+        busy={busy}
+        onCancel={() => setCancelTarget(null)}
+        onConfirm={() => {
+          const target = cancelTarget;
+          setCancelTarget(null);
+          if (target) {
+            void onUpdateBookingStatus(target.id, 'İptal Edildi');
+          }
+        }}
+      />
     </div>
   );
 }

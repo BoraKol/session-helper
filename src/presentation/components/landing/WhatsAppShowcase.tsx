@@ -507,7 +507,7 @@ export function WhatsAppShowcase({
               onChange={(e) => setDraft(e.target.value)}
               disabled={isSending}
               placeholder="Bir mesaj yazıp asistanı canlı deneyin..."
-              className="flex-1 min-w-0 h-9 px-3.5 rounded-lg bg-[#2A3942] text-[13px] text-[#E9EDEF] placeholder:text-[#8696A0] border border-transparent focus:outline-none focus:border-[#00A884]/70 transition-colors"
+              className="flex-1 min-w-0 h-10 sm:h-9 px-3.5 rounded-lg bg-[#2A3942] text-sm sm:text-[13px] text-[#E9EDEF] placeholder:text-[#8696A0] border border-transparent focus:outline-none focus:border-[#00A884]/70 transition-colors"
             />
             <button
               type="submit"
@@ -574,9 +574,13 @@ export function WhatsAppShowcase({
           role="dialog"
           aria-modal="true"
           aria-label="WhatsApp Business Canlı Sunum Modu"
+          onClick={() => setIsFullscreen(false)}
           className="fixed inset-0 z-50 h-[100dvh] bg-[#070D12]/95 backdrop-blur-sm p-3 sm:p-6 flex flex-col items-center justify-center"
         >
-          <div className="w-full max-w-[1040px] h-full max-h-[820px] flex flex-col gap-3">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[1040px] h-full max-h-[820px] flex flex-col gap-3"
+          >
             <div className="flex flex-wrap items-center justify-between gap-2.5 px-1">
               <div className="flex flex-wrap items-center gap-2 min-w-0">
                 <div

@@ -201,8 +201,23 @@ export function LandingPage({ onOpenAuth, onEnterDemo }: LandingPageProps) {
     return () => observer.disconnect();
   }, []);
 
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileMenuOpen]);
+
   return (
     <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#070D19] text-[#0F172A] dark:text-slate-100 flex flex-col">
+      <a
+        href="#top"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:px-3.5 focus:py-2 focus:rounded-xl focus:bg-[#0F172A] focus:text-white focus:text-xs focus:font-semibold focus:shadow-lg"
+      >
+        İçeriğe geç
+      </a>
       {/* Top Navigation Bar */}
       <header
         className={cn(
@@ -250,9 +265,16 @@ export function LandingPage({ onOpenAuth, onEnterDemo }: LandingPageProps) {
             <button
               type="button"
               onClick={() => onOpenAuth('login')}
-              className="px-3.5 sm:px-4 py-2 rounded-lg bg-[#0F172A] hover:bg-slate-800 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="hidden sm:inline-flex px-3 py-2 rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/80 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               Giriş Yap
+            </button>
+            <button
+              type="button"
+              onClick={onEnterDemo}
+              className="px-3.5 sm:px-4 py-2 rounded-lg bg-[#0F172A] hover:bg-slate-800 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Ücretsiz Dene
             </button>
             <button
               type="button"
@@ -280,11 +302,21 @@ export function LandingPage({ onOpenAuth, onEnterDemo }: LandingPageProps) {
                 key={item.id}
                 href={`#${item.id}`}
                 onClick={() => setMobileMenuOpen(false)}
-                className="py-2.5 text-sm font-medium text-slate-700 dark:text-slate-200 hover:text-[#0F172A] dark:hover:text-white border-b border-slate-100 dark:border-slate-800/80 last:border-b-0"
+                className="py-2.5 text-sm font-medium text-slate-700 dark:text-slate-200 hover:text-[#0F172A] dark:hover:text-white border-b border-slate-100 dark:border-slate-800/80"
               >
                 {item.label}
               </a>
             ))}
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onOpenAuth('login');
+              }}
+              className="mt-2 py-2.5 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm font-semibold text-slate-800 dark:text-slate-100 text-center cursor-pointer"
+            >
+              Giriş Yap / Hesap Oluştur
+            </button>
           </nav>
         )}
       </header>

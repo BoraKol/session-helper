@@ -275,13 +275,13 @@ export const LiveCalendarPipeline = memo(function LiveCalendarPipeline({
                                   config.businessName,
                                   config.calendarSync
                                 );
-                                onNotify('Takvim daveti (.ics) indirildi.');
+                                onNotify('Takvim daveti indirildi.');
                               }}
-                              title="Takvim davetini (.ics) indir"
+                              title="Takvim davetini indir"
                               className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white dark:bg-slate-800 border border-slate-200/90 dark:border-slate-700 hover:border-emerald-500 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:text-emerald-700 dark:hover:text-emerald-300 transition-colors whitespace-nowrap cursor-pointer"
                             >
                               <CalendarPlus className="w-3 h-3" aria-hidden="true" />
-                              .ics
+                              Takvim
                             </button>
                             <a
                               href={buildGoogleCalendarTemplateUrl(
@@ -501,12 +501,12 @@ export const LiveCalendarPipeline = memo(function LiveCalendarPipeline({
                 value={practitionerDraft}
                 onChange={(e) => setPractitionerDraft(e.target.value)}
                 placeholder={`${practitionerLabel} olarak doğrudan yazın...`}
-                className="flex-1 min-w-0 h-8 px-3 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
+                className="flex-1 min-w-0 h-9 sm:h-8 px-3 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm sm:text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
               />
               <button
                 type="submit"
                 disabled={busy || !practitionerDraft.trim()}
-                className="h-8 px-3 rounded-lg bg-[#0F172A] hover:bg-slate-800 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40"
+                className="h-9 sm:h-8 px-3 rounded-lg bg-[#0F172A] hover:bg-slate-800 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40"
               >
                 Gönder
               </button>

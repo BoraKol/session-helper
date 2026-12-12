@@ -717,4 +717,77 @@ export class WorkspaceUseCases {
     await this.repo.save(next);
     return next;
   }
+
+  public async updateBookingStatus(
+    snapshot: WorkspaceSnapshot,
+    bookingId: string,
+    nextStatus: 'Onaylandı' | 'İptal Edildi'
+  ): Promise<WorkspaceSnapshot> {
+    const target = snapshot.bookings.find((b) => b.id === bookingId);
+    if (!target || target.status === nextStatus) return snapshot;
+
+    if (nextStatus === 'Onaylandı') {
+      const conflict = snapshot.bookings.find(
+        (b) =>
+          b.id !== bookingId &&
+          b.status === 'Onaylandı' &&
+          b.date === target.date &&
+          b.startTime === target.startTime
+      );
+      if (conflict) {
+        throw new Error(
+          'Bu tarih ve saatte zaten başka bir onaylı randevu bulunuyor.'
+        );
+      }
+    }
+
+    const nowISO = new Date().toISOString();
+    const bookings = snapshot.bookings.map((b) =>
+      b.id === bookingId ? { ...b, status: nextStatus } : b
+    );
+
+    const sessions = snapshot.sessions.map((s) => {
+      if (s.sessionId !== target.sessionId) return s;
+      return {
+        ...s,
+        updatedAt: nowISO,
+        messages: [
+          ...s.messages,
+          {
+            id: generateSafeId('m'),
+            sender: 'system' as const,
+            text:
+              nextStatus === 'İptal Edildi'
+                ? `${target.date} ${target.startTime} tarihli ${target.serviceName} randevusu iptal edildi ve saat takvimde yeniden açıldı.`
+                : `${target.date} ${target.startTime} tarihli ${target.serviceName} randevusu yeniden onaylandı.`,
+            timestamp: nowISO,
+          },
+        ].slice(-100),
+      };
+    });
+
+    const auditEntry: AuditLogEntry = {
+      id: generateSafeId('log'),
+      timestamp: nowISO,
+      eventType: 'TAKVIM_SIFIR_PII',
+      hashedSessionRef: shortHashRef(target.hashedPhone),
+      summary:
+        nextStatus === 'İptal Edildi'
+          ? `Randevu iptal edildi (${target.serviceName} · ${target.startTime})`
+          : `Randevu yeniden onaylandı (${target.serviceName} · ${target.startTime})`,
+      detail: `${target.date} ${target.startTime} · Durum: ${nextStatus}`,
+      severity: nextStatus === 'İptal Edildi' ? 'warning' : 'success',
+    };
+
+    const next: WorkspaceSnapshot = {
+      ...snapshot,
+      bookings,
+      sessions,
+      auditLogs: [auditEntry, ...snapshot.auditLogs].slice(0, 60),
+      updatedAt: nowISO,
+    };
+
+    await this.repo.save(next);
+    return next;
+  }
 }

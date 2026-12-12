@@ -23,6 +23,7 @@ import type {
 } from '@/domain/entities';
 import {
   buildGreetingForConfig,
+  parseMinutes,
   PRESET_ORDER,
   SECTOR_SHORT_LABELS,
   SECTOR_TEMPLATES,
@@ -30,6 +31,7 @@ import {
 import { useCopyFeedback } from '@/presentation/hooks/useCopyFeedback';
 import { cn } from '@/presentation/utils/formatters';
 import { AlertBanner } from '../common/AlertBanner';
+import { ConfirmDialog } from '../common/ConfirmDialog';
 import { CalendarSyncSettingsPanel } from './CalendarSyncSettingsPanel';
 
 interface SetupWizardTabProps {
@@ -66,6 +68,8 @@ export default function SetupWizardTab({
   const [creatingNew, setCreatingNew] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [showWidgetCode, setShowWidgetCode] = useState(false);
+  const [deleteProfileTarget, setDeleteProfileTarget] =
+    useState<BusinessConfig | null>(null);
   const qrContainerRef = useRef<HTMLDivElement | null>(null);
   const businessInputRef = useRef<HTMLInputElement | null>(null);
   const focusTimerRef = useRef<number | null>(null);
@@ -222,10 +226,28 @@ export default function SetupWizardTab({
     e.preventDefault();
     setLocalError(null);
 
+    const cleanedBusiness = draft.businessName.trim();
+    const cleanedPractitioner = draft.practitionerName.trim();
+    const cleanedAssistant = draft.assistantName?.trim() || 'Mira';
+    const cleanedPhone = draft.whatsappPhone.replace(/\D/g, '');
+
+    if (cleanedBusiness.length < 2) {
+      setLocalError('Lütfen en az 2 karakterlik bir klinik veya işletme adı girin.');
+      businessInputRef.current?.focus();
+      return;
+    }
+    if (cleanedPhone.length < 10 || cleanedPhone.length > 15) {
+      setLocalError(
+        'Lütfen geçerli bir WhatsApp telefon numarası girin (örn. 905321234567).'
+      );
+      return;
+    }
+    if (parseMinutes(draft.workEnd, 18 * 60) <= parseMinutes(draft.workStart, 9 * 60)) {
+      setLocalError('Kapanış saati açılış saatinden sonra olmalıdır.');
+      return;
+    }
+
     try {
-      const cleanedBusiness = draft.businessName.trim();
-      const cleanedPractitioner = draft.practitionerName.trim();
-      const cleanedAssistant = draft.assistantName?.trim() || 'Mira';
       const nextProfile: BusinessConfig = {
         ...draft,
         id: draft.id || `clinic-${Date.now()}`,
@@ -238,7 +260,7 @@ export default function SetupWizardTab({
           practitionerName: cleanedPractitioner,
           assistantName: cleanedAssistant,
         }),
-        whatsappPhone: draft.whatsappPhone.trim(),
+        whatsappPhone: cleanedPhone,
       };
       await onSaveConfig(nextProfile);
       setCreatingNew(false);
@@ -344,7 +366,7 @@ export default function SetupWizardTab({
     a.href = card.toDataURL('image/png');
     a.download = `${draft.sector}-session-helper-masa-karti.png`;
     a.click();
-    onNotify('Klinik masa kartı (PNG) indirildi.');
+    onNotify('Klinik masa kartı indirildi.');
   }
 
   const sanitizedPhone = draft.whatsappPhone.replace(/\D/g, '') || '905321004500';
@@ -431,7 +453,7 @@ export default function SetupWizardTab({
                         <button
                           type="button"
                           aria-label={`${prof.businessName} profilini sil`}
-                          onClick={() => prof.id && onDeleteSavedProfile(prof.id)}
+                          onClick={() => prof.id && setDeleteProfileTarget(prof)}
                           className={cn(
                             'pr-2 pl-0.5 py-1 cursor-pointer transition-colors',
                             isActive
@@ -484,9 +506,22 @@ export default function SetupWizardTab({
                   : 'İşletme bilgileri ve saatler'}
               </h2>
               {creatingNew && (
-                <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-                  Yeni kayıt oluşturuluyor
-                </span>
+                <div className="inline-flex items-center gap-2.5">
+                  <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                    Yeni kayıt oluşturuluyor
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDraft(structuredClone(config));
+                      setCreatingNew(false);
+                      setLocalError(null);
+                    }}
+                    className="text-[11px] font-medium text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 underline underline-offset-2 cursor-pointer"
+                  >
+                    Vazgeç
+                  </button>
+                </div>
               )}
             </div>
 
@@ -859,7 +894,7 @@ export default function SetupWizardTab({
               <div className="border border-slate-200 dark:border-slate-700 rounded-2xl overflow-hidden bg-white shrink-0 w-[156px] shadow-xs">
                 <div className="bg-[#0F172A] px-2.5 py-1.5 text-center">
                   <p className="text-[10px] font-semibold text-white truncate">
-                    {draft.businessName}
+                    {draft.businessName.trim() || 'Kliniğiniz'}
                   </p>
                 </div>
                 <div
@@ -893,7 +928,7 @@ export default function SetupWizardTab({
                     className="px-3.5 py-2 rounded-xl bg-[#0F172A] hover:bg-slate-800 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                    Kartı İndir (PNG)
+                    Masa Kartını İndir
                   </button>
                   <button
                     type="button"
@@ -1057,6 +1092,24 @@ export default function SetupWizardTab({
           </div>
         </aside>
       </div>
+      <ConfirmDialog
+        open={Boolean(deleteProfileTarget)}
+        title="İşletme profili silinsin mi?"
+        description={
+          deleteProfileTarget
+            ? `"${deleteProfileTarget.businessName}" profili ve özel ayarları listeden kaldırılacaktır.`
+            : ''
+        }
+        confirmLabel="Profili Sil"
+        tone="danger"
+        busy={busy}
+        onCancel={() => setDeleteProfileTarget(null)}
+        onConfirm={() => {
+          const targetId = deleteProfileTarget?.id;
+          setDeleteProfileTarget(null);
+          if (targetId) onDeleteSavedProfile(targetId);
+        }}
+      />
     </div>
   );
 }

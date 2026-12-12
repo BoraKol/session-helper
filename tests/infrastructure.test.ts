@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { WorkspaceUseCases } from '../src/application/use-cases/workspace-use-cases';
 import { WorkerComputeEngine } from '../src/application/workers/worker-client';
+import type { WorkspaceSnapshot } from '../src/domain/entities';
+import type { IWorkspaceRepository } from '../src/domain/ports';
 import { isEncryptedPii, SECTOR_TEMPLATES } from '../src/domain/services';
 import { WebCryptoService } from '../src/infrastructure/crypto/web-crypto-service';
 import { AppLogger } from '../src/infrastructure/logging/logger';
@@ -89,4 +92,74 @@ test('theme: parses, resolves, and cycles preferences predictably', () => {
   assert.equal(resolveTheme('system', false), 'light');
   assert.equal(nextThemePreference('system', false), 'dark');
   assert.equal(nextThemePreference('dark', false), 'light');
+});
+
+test('use-cases: cancelling a booking frees the slot and restoring blocks conflicting times', async () => {
+  const logger = new AppLogger('silent');
+  const cryptoSvc = new WebCryptoService(logger);
+  const engine = new WorkerComputeEngine(logger);
+  let savedSnap: WorkspaceSnapshot | null = null;
+  const memRepo: IWorkspaceRepository = {
+    load: async () => savedSnap,
+    save: async (snap) => {
+      savedSnap = snap;
+    },
+    clear: async () => {
+      savedSnap = null;
+    },
+    subscribeExternalChange: () => () => {},
+  };
+
+  const uc = new WorkspaceUseCases({
+    repo: memRepo,
+    compute: engine,
+    crypto: cryptoSvc,
+    logger,
+  });
+
+  const initial = await uc.loadOrInitWorkspace('test-owner');
+  const firstBooking = initial.bookings[0];
+  assert.ok(firstBooking, 'Initial workspace should include a confirmed booking');
+
+  const cancelled = await uc.updateBookingStatus(
+    initial,
+    firstBooking.id,
+    'İptal Edildi'
+  );
+  assert.equal(
+    cancelled.bookings.find((b) => b.id === firstBooking.id)?.status,
+    'İptal Edildi'
+  );
+
+  // Inject a conflicting booking at the same date & startTime, then verify restore rejects cleanly
+  const withConflict: WorkspaceSnapshot = {
+    ...cancelled,
+    bookings: [
+      ...cancelled.bookings,
+      {
+        ...firstBooking,
+        id: 'bk-conflict-check',
+        bookingCode: 'RNV-9999',
+        status: 'Onaylandı',
+      },
+    ],
+  };
+
+  await assert.rejects(
+    () => uc.updateBookingStatus(withConflict, firstBooking.id, 'Onaylandı'),
+    /zaten başka bir onaylı randevu/i
+  );
+
+  // Without conflict, restore succeeds
+  const restored = await uc.updateBookingStatus(
+    cancelled,
+    firstBooking.id,
+    'Onaylandı'
+  );
+  assert.equal(
+    restored.bookings.find((b) => b.id === firstBooking.id)?.status,
+    'Onaylandı'
+  );
+
+  engine.dispose();
 });

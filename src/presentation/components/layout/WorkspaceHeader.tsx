@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { LogOut, Plus, RotateCcw } from 'lucide-react';
+import { LogOut, Plus, RotateCcw, Sparkles } from 'lucide-react';
 import type { SectorKey, StoredClinicProfile, UserAccount } from '@/domain/entities';
 import { presetClinicId, SECTOR_SHORT_LABELS } from '@/domain/services';
 import type { WorkspaceTab } from '@/presentation/context/WorkspaceContext';
@@ -25,6 +25,8 @@ const VIEW_TABS: ReadonlyArray<{ id: WorkspaceTab; label: string }> = [
 interface WorkspaceHeaderProps {
   user: UserAccount;
   activeTab: WorkspaceTab;
+  activeBookingsCount: number;
+  dueSmsCount: number;
   onSelectTab: (tab: WorkspaceTab) => void;
   activeClinic: StoredClinicProfile | null;
   savedProfiles: StoredClinicProfile[];
@@ -33,6 +35,7 @@ interface WorkspaceHeaderProps {
   onSelectSavedProfile: (profile: StoredClinicProfile) => void;
   onOpenAddClinic: () => void;
   onResetDemo: () => void;
+  onUpgradeFromDemo?: () => void;
   onLogout: () => void;
 }
 
@@ -124,6 +127,8 @@ const ClinicSwitcher = memo(function ClinicSwitcher({
 export const WorkspaceHeader = memo(function WorkspaceHeader({
   user,
   activeTab,
+  activeBookingsCount,
+  dueSmsCount,
   onSelectTab,
   activeClinic,
   savedProfiles,
@@ -132,8 +137,21 @@ export const WorkspaceHeader = memo(function WorkspaceHeader({
   onSelectSavedProfile,
   onOpenAddClinic,
   onResetDemo,
+  onUpgradeFromDemo,
   onLogout,
 }: WorkspaceHeaderProps) {
+  function getTabBadge(tabId: WorkspaceTab): {
+    count: number;
+    urgent?: boolean;
+  } | null {
+    if (tabId === 'practitioner' && activeBookingsCount > 0) {
+      return { count: activeBookingsCount };
+    }
+    if (tabId === 'sms' && dueSmsCount > 0) {
+      return { count: dueSmsCount, urgent: true };
+    }
+    return null;
+  }
   const userInitial = (user.displayName || user.email || 'D')
     .trim()
     .slice(0, 1)
@@ -188,6 +206,7 @@ export const WorkspaceHeader = memo(function WorkspaceHeader({
             >
               {VIEW_TABS.map((tab) => {
                 const selected = activeTab === tab.id;
+                const badge = getTabBadge(tab.id);
                 return (
                   <button
                     key={tab.id}
@@ -196,13 +215,29 @@ export const WorkspaceHeader = memo(function WorkspaceHeader({
                     aria-selected={selected}
                     onClick={() => onSelectTab(tab.id)}
                     className={cn(
-                      'px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all whitespace-nowrap shrink-0 cursor-pointer',
+                      'px-2.5 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer',
                       selected
                         ? 'bg-[#0F172A] dark:bg-emerald-500 text-white dark:text-slate-950 shadow-xs'
                         : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                     )}
                   >
-                    {tab.label}
+                    <span>{tab.label}</span>
+                    {badge && (
+                      <span
+                        className={cn(
+                          'min-w-[16px] h-4 px-1 rounded-full text-[10px] font-bold tabular-nums inline-flex items-center justify-center',
+                          badge.urgent
+                            ? selected
+                              ? 'bg-amber-400 text-slate-950'
+                              : 'bg-amber-500/20 text-amber-700 dark:text-amber-300'
+                            : selected
+                              ? 'bg-white/20 dark:bg-slate-950/20 text-current'
+                              : 'bg-slate-200/90 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                        )}
+                      >
+                        {badge.count}
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -220,6 +255,18 @@ export const WorkspaceHeader = memo(function WorkspaceHeader({
             >
               <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
+
+            {user.isDemo && onUpgradeFromDemo && (
+              <button
+                type="button"
+                onClick={onUpgradeFromDemo}
+                title="Klinik ayarlarınızı kalıcı hesaba kaydetmek için ücretsiz hesap açın"
+                className="hidden sm:inline-flex items-center gap-1 h-8 px-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 border border-emerald-200/90 dark:border-emerald-500/35 text-emerald-800 dark:text-emerald-300 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Sparkles className="w-3 h-3" aria-hidden="true" />
+                Hesap Aç
+              </button>
+            )}
 
             <div className="inline-flex items-center gap-1.5 pl-1 pr-1.5 py-1 rounded-lg border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900">
               <span
@@ -249,23 +296,43 @@ export const WorkspaceHeader = memo(function WorkspaceHeader({
           aria-label="Mobil görünüm seçimi"
           className="md:hidden flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
         >
-          {VIEW_TABS.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={activeTab === tab.id}
-              onClick={() => onSelectTab(tab.id)}
-              className={cn(
-                'px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors',
-                activeTab === tab.id
-                  ? 'bg-[#0F172A] dark:bg-emerald-500 text-white dark:text-slate-950'
-                  : 'text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800/80 hover:text-slate-900 dark:hover:text-slate-50'
-              )}
-            >
-              {tab.label}
-            </button>
-          ))}
+          {VIEW_TABS.map((tab) => {
+            const selected = activeTab === tab.id;
+            const badge = getTabBadge(tab.id);
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => onSelectTab(tab.id)}
+                className={cn(
+                  'px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors',
+                  selected
+                    ? 'bg-[#0F172A] dark:bg-emerald-500 text-white dark:text-slate-950'
+                    : 'text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800/80 hover:text-slate-900 dark:hover:text-slate-50'
+                )}
+              >
+                <span>{tab.label}</span>
+                {badge && (
+                  <span
+                    className={cn(
+                      'min-w-[16px] h-4 px-1 rounded-full text-[10px] font-bold tabular-nums inline-flex items-center justify-center',
+                      badge.urgent
+                        ? selected
+                          ? 'bg-amber-400 text-slate-950'
+                          : 'bg-amber-500/20 text-amber-700 dark:text-amber-300'
+                        : selected
+                          ? 'bg-white/20 dark:bg-slate-950/20 text-current'
+                          : 'bg-slate-200/90 dark:bg-slate-700 text-slate-600 dark:text-slate-200'
+                    )}
+                  >
+                    {badge.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </div>
 
         <div
