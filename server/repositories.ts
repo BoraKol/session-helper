@@ -156,11 +156,21 @@ export async function issueAuthToken(params: {
   const sql = getSqlClient();
   await ensureDatabaseSchema(sql);
 
-  // Invalidate older unused tokens for same user + purpose
-  await sql`
-    DELETE FROM sh_auth_tokens
-    WHERE user_id = ${params.userId} AND purpose = ${params.purpose}
-  `;
+  if (params.purpose === 'password_reset') {
+    // Password resets strictly allow only the newest token
+    await sql`
+      DELETE FROM sh_auth_tokens
+      WHERE user_id = ${params.userId} AND purpose = ${params.purpose}
+    `;
+  } else {
+    // For email_verify, prune only expired tokens so an earlier email in a Gmail thread still works!
+    await sql`
+      DELETE FROM sh_auth_tokens
+      WHERE user_id = ${params.userId}
+        AND purpose = ${params.purpose}
+        AND expires_at <= NOW()
+    `;
+  }
 
   await sql`
     INSERT INTO sh_auth_tokens (token_hash, user_id, purpose, expires_at)
@@ -168,6 +178,64 @@ export async function issueAuthToken(params: {
   `;
 
   return rawToken;
+}
+
+export type VerifyEmailTokenResult =
+  | { status: 'verified'; user: PublicUserDto | null }
+  | { status: 'already_verified'; user: PublicUserDto | null }
+  | { status: 'invalid' };
+
+/**
+ * Verifies an email token safely and idempotently:
+ * - Succeeds for any unexpired verification email sent to the user
+ * - If the link was already used (double-click / email scanner prefetch), returns already_verified instead of a false error
+ */
+export async function verifyEmailTokenIdempotent(
+  rawToken: string
+): Promise<VerifyEmailTokenResult> {
+  const tokenHash = sha256HexServer(rawToken.trim());
+  const sql = getSqlClient();
+  await ensureDatabaseSchema(sql);
+
+  const rows = (await sql`
+    SELECT user_id, used_at, expires_at
+    FROM sh_auth_tokens
+    WHERE token_hash = ${tokenHash}
+      AND purpose = 'email_verify'
+    LIMIT 1
+  `) as Array<{
+    user_id: string;
+    used_at: string | Date | null;
+    expires_at: string | Date;
+  }>;
+
+  const row = rows[0];
+  if (!row) {
+    return { status: 'invalid' };
+  }
+
+  const expiresMs = new Date(row.expires_at).getTime();
+  if (row.used_at !== null) {
+    const existing = await findUserById(row.user_id);
+    if (existing?.emailVerified) {
+      return { status: 'already_verified', user: toPublicUser(existing) };
+    }
+    return { status: 'invalid' };
+  }
+
+  if (!Number.isFinite(expiresMs) || expiresMs <= Date.now()) {
+    return { status: 'invalid' };
+  }
+
+  await sql`
+    UPDATE sh_auth_tokens
+    SET used_at = NOW()
+    WHERE token_hash = ${tokenHash}
+      AND purpose = 'email_verify'
+  `;
+
+  const updated = await markUserEmailVerified(row.user_id);
+  return { status: 'verified', user: updated };
 }
 
 /**

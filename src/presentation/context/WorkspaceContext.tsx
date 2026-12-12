@@ -4,10 +4,12 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
 import { appContainer } from '@/application/container';
+import type { ToastTone } from '../components/common/Toast';
 import type {
   AuditLogEntry,
   BookingRecord,
@@ -59,8 +61,10 @@ interface WorkspaceContextValue {
   errorBanner: string | null;
   clearError: () => void;
   toastMessage: string | null;
+  toastTone: ToastTone;
+  toastKey: number;
   clearToast: () => void;
-  notify: (message: string) => void;
+  notify: (message: string, tone?: ToastTone) => void;
   activeBookingsCount: number;
   dueSmsCount: number;
   enterDemo: () => Promise<void>;
@@ -106,7 +110,7 @@ interface WorkspaceContextValue {
     startTime: string;
     note?: string;
   }) => Promise<BookingRecord | undefined>;
-  resendVerificationEmail: () => Promise<void>;
+  resendVerificationEmail: () => Promise<boolean>;
   refreshUserSession: () => Promise<void>;
 }
 
@@ -142,7 +146,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [createProfileSignal, setCreateProfileSignal] = useState(0);
   const [busy, setBusy] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toastState, setToastState] = useState<{
+    id: number;
+    message: string;
+    tone: ToastTone;
+  } | null>(null);
+  const toastSeqRef = useRef(0);
 
   const {
     authRepository,
@@ -157,18 +166,19 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     backendStatus.emailEnabled
   );
 
-  const notify = useCallback((message: string) => {
-    setToastMessage(message);
+  const notify = useCallback((message: string, tone: ToastTone = 'success') => {
+    toastSeqRef.current += 1;
+    setToastState({ id: toastSeqRef.current, message, tone });
   }, []);
 
   const clearError = useCallback(() => setErrorBanner(null), []);
-  const clearToast = useCallback(() => setToastMessage(null), []);
+  const clearToast = useCallback(() => setToastState(null), []);
 
   useEffect(() => {
-    if (!toastMessage) return;
-    const timer = window.setTimeout(() => setToastMessage(null), 2800);
+    if (!toastState) return;
+    const timer = window.setTimeout(() => setToastState(null), 4500);
     return () => window.clearTimeout(timer);
-  }, [toastMessage]);
+  }, [toastState]);
 
   // 1. Bootstrap auth & backend storage mode (supports ?autostart=1 instant demo)
   useEffect(() => {
@@ -689,18 +699,41 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [snapshot, activeClinic, runAction, workspaceUseCases, notify]
   );
 
-  const resendVerificationEmail = useCallback(async () => {
-    await runAction(async () => {
-      const res = await backendStatus.requestJson<{ message?: string }>(
-        '/api/auth/verify-email',
-        {
+  const resendVerificationEmail = useCallback(async (): Promise<boolean> => {
+    try {
+      const res = await runAction(async () => {
+        return backendStatus.requestJson<{
+          message?: string;
+          alreadyVerified?: boolean;
+        }>('/api/auth/verify-email', {
           method: 'POST',
           body: JSON.stringify({ action: 'resend' }),
-        }
+        });
+      }, 'Doğrulama e-postası gönderilemedi.');
+
+      if (res?.alreadyVerified) {
+        notify('E-posta adresiniz zaten doğrulanmış.', 'success');
+        const fresh = await authRepository.getCurrentUser();
+        if (fresh) setUser(fresh);
+        return true;
+      }
+
+      notify(
+        res?.message ||
+          'Doğrulama bağlantısı e-posta adresinize gönderildi. Lütfen gelen kutunuzu kontrol edin.',
+        'success'
       );
-      notify(res.message || 'Doğrulama bağlantısı e-posta adresinize gönderildi.');
-    }, 'Doğrulama e-postası gönderilemedi.').catch(() => {});
-  }, [backendStatus, runAction, notify]);
+      return true;
+    } catch (err) {
+      notify(
+        err instanceof Error
+          ? err.message
+          : 'Doğrulama e-postası gönderilemedi.',
+        'error'
+      );
+      return false;
+    }
+  }, [authRepository, backendStatus, runAction, notify]);
 
   const refreshUserSession = useCallback(async () => {
     const fresh = await authRepository.getCurrentUser();
@@ -734,7 +767,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       auditLogs,
       errorBanner,
       clearError,
-      toastMessage,
+      toastMessage: toastState?.message ?? null,
+      toastTone: toastState?.tone ?? 'success',
+      toastKey: toastState?.id ?? 0,
       clearToast,
       notify,
       activeBookingsCount,
@@ -786,7 +821,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       auditLogs,
       errorBanner,
       clearError,
-      toastMessage,
+      toastState,
       clearToast,
       notify,
       activeBookingsCount,

@@ -13,10 +13,9 @@ import {
 } from '../../server/http.js';
 import { extractClientIp, MemoryRateLimiter } from '../../server/rate-limit.js';
 import {
-  consumeAuthToken,
   findUserById,
   issueAuthToken,
-  markUserEmailVerified,
+  verifyEmailTokenIdempotent,
 } from '../../server/repositories.js';
 
 interface VerifyEmailBody {
@@ -106,23 +105,23 @@ export async function POST(request: Request): Promise<Response> {
         );
       }
 
-      const userId = await consumeAuthToken({
-        rawToken: token,
-        purpose: 'email_verify',
-      });
-      if (!userId) {
+      const result = await verifyEmailTokenIdempotent(token);
+      if (result.status === 'invalid') {
         return errorResponse(
-          'Doğrulama bağlantısının süresi dolmuş veya daha önce kullanılmış.',
+          'Doğrulama bağlantısının süresi dolmuş veya geçersiz. Panelden yeni bir doğrulama e-postası isteyebilirsiniz.',
           400,
           'INVALID_TOKEN'
         );
       }
 
-      const updatedUser = await markUserEmailVerified(userId);
       return jsonResponse({
         ok: true,
-        user: updatedUser,
-        message: 'E-posta adresiniz başarıyla doğrulandı.',
+        alreadyVerified: result.status === 'already_verified',
+        user: result.user,
+        message:
+          result.status === 'already_verified'
+            ? 'E-posta adresiniz zaten doğrulanmış.'
+            : 'E-posta adresiniz başarıyla doğrulandı.',
       });
     }
 

@@ -178,6 +178,14 @@ test('server-http: HttpOnly cookie serialization, parsing, and origin CSRF guard
   });
   assert.equal(isAllowedOrigin(crossOriginReq), false);
 
+  const forwardedHostReq = new Request('https://internal.vercel.local/api/auth/verify-email', {
+    headers: {
+      origin: 'https://session-helper.vercel.app',
+      'x-forwarded-host': 'session-helper.vercel.app',
+    },
+  });
+  assert.equal(isAllowedOrigin(forwardedHostReq), true);
+
   const cleared = buildClearSessionCookie(true);
   assert.ok(cleared.includes('Max-Age=0'));
 });

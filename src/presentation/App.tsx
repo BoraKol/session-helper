@@ -1,5 +1,5 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
-import { MailCheck, RotateCcw, Trash2 } from 'lucide-react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { Check, Loader2, MailCheck, RotateCcw, Trash2 } from 'lucide-react';
 import { appContainer } from '@/application/container';
 import { AuthGate } from './components/auth/AuthGate';
 import { AlertBanner } from './components/common/AlertBanner';
@@ -78,10 +78,19 @@ function AuthenticatedWorkspaceApp() {
   const [selectedPlan, setSelectedPlan] = useState<string | null>(null);
   const [onboardingDismissed, setOnboardingDismissed] = useState(false);
   const [qrDownloaded, setQrDownloaded] = useState(false);
+  const [resendSending, setResendSending] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const verifyHandledRef = useRef(false);
 
-  // Automatically confirm email verification link (?verifyToken=...) on load
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (resendCooldown <= 0) return;
+    const t = window.setTimeout(() => setResendCooldown((s) => s - 1), 1000);
+    return () => window.clearTimeout(t);
+  }, [resendCooldown]);
+
+  // Automatically confirm email verification link (?verifyToken=...) exactly once on load
+  useEffect(() => {
+    if (typeof window === 'undefined' || verifyHandledRef.current) return;
     const params = new URLSearchParams(window.location.search);
     const verifyToken = params.get('verifyToken');
     const urlReset = params.get('resetToken');
@@ -93,6 +102,7 @@ function AuthenticatedWorkspaceApp() {
     }
 
     if (!verifyToken) return;
+    verifyHandledRef.current = true;
     params.delete('verifyToken');
     const cleanedUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}`;
     window.history.replaceState({}, '', cleanedUrl);
@@ -103,20 +113,36 @@ function AuthenticatedWorkspaceApp() {
         body: JSON.stringify({ action: 'confirm', token: verifyToken }),
       })
       .then((res) => {
-        ws.notify(res.message || 'E-posta adresiniz başarıyla doğrulandı.');
+        ws.notify(
+          res.message || 'E-posta adresiniz başarıyla doğrulandı.',
+          'success'
+        );
         void ws.refreshUserSession();
       })
-      .catch(() => {
-        ws.notify('Doğrulama bağlantısı geçersiz veya süresi dolmuş.');
+      .catch((err: unknown) => {
+        ws.notify(
+          err instanceof Error && err.message
+            ? err.message
+            : 'Doğrulama bağlantısı geçersiz veya süresi dolmuş.',
+          'error'
+        );
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   if (!ws.authReady) {
     return (
-      <div className="min-h-screen bg-dot-grid flex items-center justify-center p-6">
-        <div className="w-8 h-8 rounded-full border-2 border-slate-200 dark:border-slate-700 border-t-[#10B981] animate-spin" />
-      </div>
+      <>
+        <div className="min-h-screen bg-dot-grid flex items-center justify-center p-6">
+          <div className="w-8 h-8 rounded-full border-2 border-slate-200 dark:border-slate-700 border-t-[#10B981] animate-spin" />
+        </div>
+        <Toast
+          message={ws.toastMessage}
+          tone={ws.toastTone}
+          toastKey={ws.toastKey}
+          onDismiss={ws.clearToast}
+        />
+      </>
     );
   }
 
@@ -136,7 +162,12 @@ function AuthenticatedWorkspaceApp() {
               setUnauthView('landing');
             }}
           />
-          <Toast message={ws.toastMessage} onDismiss={ws.clearToast} />
+          <Toast
+            message={ws.toastMessage}
+            tone={ws.toastTone}
+            toastKey={ws.toastKey}
+            onDismiss={ws.clearToast}
+          />
         </>
       );
     }
@@ -150,7 +181,12 @@ function AuthenticatedWorkspaceApp() {
             setUnauthView('auth');
           }}
         />
-        <Toast message={ws.toastMessage} onDismiss={ws.clearToast} />
+        <Toast
+          message={ws.toastMessage}
+          tone={ws.toastTone}
+          toastKey={ws.toastKey}
+          onDismiss={ws.clearToast}
+        />
       </>
     );
   }
@@ -206,17 +242,35 @@ function AuthenticatedWorkspaceApp() {
               <div className="flex items-center gap-2 text-amber-900 dark:text-amber-200">
                 <MailCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>
-                  Hesap güvenliği için <strong>{ws.user.email}</strong> adresinizi
-                  doğrulayın.
+                  Hesap güvenliği için <strong>{ws.user.email}</strong> adresinize
+                  gönderilen doğrulama bağlantısına tıklayın.
                 </span>
               </div>
               <button
                 type="button"
-                disabled={ws.busy}
-                onClick={() => void ws.resendVerificationEmail()}
-                className="px-3 py-1 rounded-lg bg-amber-900/10 dark:bg-amber-400/20 hover:bg-amber-900/15 dark:hover:bg-amber-400/30 text-amber-950 dark:text-amber-100 font-semibold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                disabled={ws.busy || resendSending || resendCooldown > 0}
+                onClick={() => {
+                  setResendSending(true);
+                  void ws.resendVerificationEmail().then((ok) => {
+                    setResendSending(false);
+                    if (ok) setResendCooldown(30);
+                  });
+                }}
+                className="px-3 py-1.5 rounded-lg bg-amber-900/10 dark:bg-amber-400/20 hover:bg-amber-900/15 dark:hover:bg-amber-400/30 text-amber-950 dark:text-amber-100 font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
               >
-                Doğrulama E-postasını Gönder
+                {resendSending ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                    Gönderiliyor...
+                  </>
+                ) : resendCooldown > 0 ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
+                    Gönderildi · Tekrar ({resendCooldown}s)
+                  </>
+                ) : (
+                  'Doğrulama E-postasını Gönder'
+                )}
               </button>
             </div>
           )}
@@ -351,7 +405,12 @@ function AuthenticatedWorkspaceApp() {
         )}
       </main>
 
-      <Toast message={ws.toastMessage} onDismiss={ws.clearToast} />
+      <Toast
+        message={ws.toastMessage}
+        tone={ws.toastTone}
+        toastKey={ws.toastKey}
+        onDismiss={ws.clearToast}
+      />
     </div>
   );
 }

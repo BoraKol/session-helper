@@ -123,8 +123,15 @@ export function isAllowedOrigin(request: Request): boolean {
   const origin = request.headers.get('origin');
   if (!origin) return true;
   try {
-    const reqOrigin = new URL(request.url).origin;
-    return origin === reqOrigin;
+    const parsedOrigin = new URL(origin);
+    const parsedReq = new URL(request.url);
+    if (parsedOrigin.origin === parsedReq.origin) return true;
+    const forwardedHost = request.headers
+      .get('x-forwarded-host')
+      ?.split(',')[0]
+      ?.trim();
+    if (forwardedHost && parsedOrigin.host === forwardedHost) return true;
+    return false;
   } catch {
     return false;
   }

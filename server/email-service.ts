@@ -82,9 +82,9 @@ export async function sendPasswordResetEmail(params: {
     `<p style="margin-top:0;">Merhaba <strong>${safeName}</strong>,</p>
      <p>Hesabınız için şifre sıfırlama talebi aldık. Yeni şifrenizi belirlemek için aşağıdaki butona tıklayabilirsiniz (bağlantı 30 dakika geçerlidir):</p>
      <p style="margin:24px 0;">
-       <a href="${safeUrl}" style="display:inline-block;padding:12px 22px;background:#10b981;color:#0f172a;text-decoration:none;border-radius:10px;font-weight:700;font-size:13px;">Şifremi Sıfırla</a>
+       <a href="${safeUrl}" style="display:inline-block;padding:12px 24px;background:#10b981;color:#0f172a;text-decoration:none;border-radius:10px;font-weight:700;font-size:14px;">Şifremi Sıfırla</a>
      </p>
-     <p style="font-size:12px;color:#64748b;word-break:break-all;">Buton çalışmazsa bağlantıyı kopyalayın:<br/>${safeUrl}</p>`
+     <p style="font-size:12px;color:#64748b;">Buton açılmazsa <a href="${safeUrl}" style="color:#059669;font-weight:600;">buraya tıklayarak</a> şifre sıfırlama ekranına gidebilirsiniz.</p>`
   );
   const text = `Merhaba ${params.displayName},\n\nŞifrenizi sıfırlamak için 30 dakika içinde bu bağlantıyı açın:\n${params.resetUrl}\n\nTalebiniz yoksa bu e-postayı yok sayabilirsiniz.`;
   return sendEmailViaResend({
@@ -105,11 +105,11 @@ export async function sendEmailVerificationEmail(params: {
   const html = wrapEmailLayout(
     'E-posta Adresinizi Doğrulayın',
     `<p style="margin-top:0;">Merhaba <strong>${safeName}</strong>,</p>
-     <p>Session Helper hesabınızı güvenle kullanmaya devam etmek için e-posta adresinizi aşağıdaki bağlantıdan doğrulayın (24 saat geçerlidir):</p>
+     <p>Session Helper hesabınızı güvenle kullanmaya devam etmek için aşağıdaki butona tıklayarak e-posta adresinizi doğrulayın (24 saat geçerlidir):</p>
      <p style="margin:24px 0;">
-       <a href="${safeUrl}" style="display:inline-block;padding:12px 22px;background:#0f172a;color:#ffffff;text-decoration:none;border-radius:10px;font-weight:700;font-size:13px;">E-postamı Doğrula</a>
+       <a href="${safeUrl}" style="display:inline-block;padding:12px 24px;background:#10b981;color:#0f172a;text-decoration:none;border-radius:10px;font-weight:700;font-size:14px;">E-postamı Doğrula</a>
      </p>
-     <p style="font-size:12px;color:#64748b;word-break:break-all;">${safeUrl}</p>`
+     <p style="font-size:12px;color:#64748b;">Buton açılmazsa <a href="${safeUrl}" style="color:#059669;font-weight:600;">buraya tıklayarak</a> doğrulamayı tamamlayabilirsiniz.</p>`
   );
   const text = `Merhaba ${params.displayName},\n\nE-posta adresinizi doğrulamak için bu bağlantıyı açın:\n${params.verifyUrl}`;
   return sendEmailViaResend({
