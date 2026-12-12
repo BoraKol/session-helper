@@ -45,6 +45,7 @@ import {
   SHOWCASE_PROFILES,
   SHOWCASE_SECTOR_ORDER,
   smsReminderDocId,
+  validateBusinessConfig,
   validateIntakeQuestionNonMedical,
   validateReminderTemplate,
   validateSmsMessageBody,
@@ -793,4 +794,55 @@ test('sms-queue & templates workflow: dynamic window, split segments, working-ho
   });
   assert.ok(confirmed.createdBooking);
   assert.match(confirmed.newMessages.at(-1)?.text ?? '', /Özel Onay:/);
+});
+
+test('setup & calendar-sync regressions: online ICS link toggle, X-WR-TIMEZONE, and service/intake validation', () => {
+  const onlineBooking = createZeroPiiBooking({
+    config: SECTOR_TEMPLATES.psychology,
+    service: SECTOR_TEMPLATES.psychology.services[0],
+    mode: 'Online',
+    date: '2026-12-16',
+    startTime: '14:00',
+    sessionId: 'sess-ics-online',
+    hashedPhone: 'e'.repeat(64),
+    localClientName: 'Caner Demir',
+    intakeAnswers: {},
+    nowISO: '2026-12-12T10:00:00.000Z',
+  });
+
+  // Online session with includeMeetingLink: false must NOT claim Yüz Yüze
+  const icsHiddenLink = buildIcsContent(onlineBooking, 'Lumina Klinik', {
+    includeMeetingLink: false,
+    timeZone: 'Europe/Berlin',
+    reminderMinutes: 15,
+  });
+  assert.match(icsHiddenLink, /X-WR-TIMEZONE:Europe\/Berlin/);
+  assert.match(icsHiddenLink, /Online Görüşme \(Bağlantı uzman panelinde\)/);
+  assert.equal(icsHiddenLink.includes('Klinik Yüz Yüze Görüşme'), false);
+  assert.equal(icsHiddenLink.includes('meet.google.com'), false);
+
+  const gcalHiddenLink = buildGoogleCalendarTemplateUrl(
+    onlineBooking,
+    'Lumina Klinik',
+    { includeMeetingLink: false, timeZone: 'Europe/Berlin' }
+  );
+  const decodedGcal = decodeURIComponent(gcalHiddenLink);
+  assert.match(decodedGcal, /Online/);
+  assert.equal(decodedGcal.includes('Yüz Yüze'), false);
+
+  // Empty service name & too-short intake question rejected cleanly
+  assert.equal(
+    validateBusinessConfig({
+      ...SECTOR_TEMPLATES.psychology,
+      services: [{ ...SECTOR_TEMPLATES.psychology.services[0], name: ' ' }],
+    }).valid,
+    false
+  );
+  assert.equal(
+    validateBusinessConfig({
+      ...SECTOR_TEMPLATES.psychology,
+      intakeQuestions: [{ id: 'q-bad', prompt: 'ok' }],
+    }).valid,
+    false
+  );
 });

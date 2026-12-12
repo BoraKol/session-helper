@@ -48,13 +48,18 @@ function buildVEventLines(
   const dtEnd = toIcsTimestamp(booking.date, booking.endTime);
   const dtStamp = formatDtStamp(now);
 
+  const modeDetailLine =
+    booking.mode === 'Online'
+      ? includeLink && booking.meetingLink
+        ? `Online Bağlantı: ${booking.meetingLink}`
+        : 'Online Görüşme (Bağlantı uzman panelinde)'
+      : 'Klinik Yüz Yüze Görüşme';
+
   const descriptionLines = [
     `Kurum: ${businessName.trim() || 'Klinik'}`,
     ...(booking.serviceName ? [`Hizmet: ${booking.serviceName}`] : []),
     `Görüşme Türü: ${booking.mode}`,
-    booking.mode === 'Online' && includeLink && booking.meetingLink
-      ? `Online Bağlantı: ${booking.meetingLink}`
-      : 'Klinik Yüz Yüze Görüşme',
+    modeDetailLine,
     'Gizlilik Notu: Bu takvim davetinde danışan adı, telefon numarası veya sağlık verisi yer almaz.',
   ];
 
@@ -98,12 +103,14 @@ export function buildIcsContent(
   options?: Partial<Pick<CalendarSyncSettings, 'includeMeetingLink' | 'reminderMinutes' | 'timeZone'>>,
   now: Date = new Date()
 ): string {
+  const timeZone = options?.timeZone || 'Europe/Istanbul';
   return [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
     'PRODID:-//SessionHelper//ZeroPII Booking//TR',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
+    `X-WR-TIMEZONE:${timeZone}`,
     ...buildVEventLines(booking, businessName, options, now),
     'END:VCALENDAR',
     '',
@@ -119,6 +126,7 @@ export function buildBatchIcsContent(
   options?: Partial<Pick<CalendarSyncSettings, 'includeMeetingLink' | 'reminderMinutes' | 'timeZone'>>,
   now: Date = new Date()
 ): string {
+  const timeZone = options?.timeZone || 'Europe/Istanbul';
   const eventLines = bookings.flatMap((booking) =>
     buildVEventLines(booking, businessName, options, now)
   );
@@ -128,6 +136,7 @@ export function buildBatchIcsContent(
     'PRODID:-//SessionHelper//ZeroPII Batch Export//TR',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
+    `X-WR-TIMEZONE:${timeZone}`,
     ...eventLines,
     'END:VCALENDAR',
     '',
@@ -147,13 +156,18 @@ export function buildGoogleCalendarTemplateUrl(
   const startStamp = toIcsTimestamp(booking.date, booking.startTime);
   const endStamp = toIcsTimestamp(booking.date, booking.endTime);
 
+  const modeDetailLine =
+    booking.mode === 'Online'
+      ? includeLink && booking.meetingLink
+        ? `Online Görüşme Bağlantısı: ${booking.meetingLink}`
+        : 'Online Görüşme (Bağlantı uzman panelinde)'
+      : 'Klinik Yüz Yüze Görüşme';
+
   const details = [
     `Kurum: ${businessName.trim() || 'Klinik'}`,
     ...(booking.serviceName ? [`Hizmet: ${booking.serviceName}`] : []),
     `Görüşme Türü: ${booking.mode}`,
-    booking.mode === 'Online' && includeLink && booking.meetingLink
-      ? `Online Görüşme Bağlantısı: ${booking.meetingLink}`
-      : 'Klinik Yüz Yüze Görüşme',
+    modeDetailLine,
     'Gizlilik Notu: Bu takvim etkinliğinde danışan adı veya telefon numarası bulunmaz.',
   ].join('\n');
 

@@ -468,6 +468,7 @@ function AuthenticatedWorkspaceApp() {
                   }
                   busy={ws.busy}
                   onSaveConfig={ws.saveConfig}
+                  onSwitchSector={(sector) => void ws.switchSector(sector)}
                   onMarkBookingsSynced={ws.markBookingsSynced}
                   onSelectSavedProfile={ws.selectSavedProfile}
                   onDeleteSavedProfile={(id) => void ws.deleteSavedProfile(id)}

@@ -19,6 +19,7 @@ import {
   filterConfirmedUnsyncedBookings,
   sanitizeCalendarSyncSettings,
   TIMEZONE_OPTIONS,
+  toLocalDateISO,
 } from '@/domain/services';
 import { downloadBatchBookingsIcsFile } from '@/infrastructure/browser/file-download';
 import { formatDateTR } from '@/presentation/utils/formatters';
@@ -86,16 +87,35 @@ export function CalendarSyncSettingsPanel({
   );
 
   const confirmedBookings = useMemo(
-    () => bookings.filter((b) => b.status === 'Onaylandı'),
+    () =>
+      bookings
+        .filter((b) => b.status === 'Onaylandı')
+        .sort((a, b) =>
+          `${a.date}T${a.startTime}`.localeCompare(`${b.date}T${b.startTime}`)
+        ),
     [bookings]
   );
 
   const unsyncedBookings = useMemo(
-    () => filterConfirmedUnsyncedBookings(bookings),
-    [bookings]
+    () => filterConfirmedUnsyncedBookings(confirmedBookings),
+    [confirmedBookings]
   );
 
   const syncedCount = confirmedBookings.length - unsyncedBookings.length;
+
+  const batchTargets = useMemo(
+    () => (unsyncedBookings.length > 0 ? unsyncedBookings : confirmedBookings),
+    [unsyncedBookings, confirmedBookings]
+  );
+
+  const nextUpcoming = useMemo(() => {
+    if (confirmedBookings.length === 0) return undefined;
+    const todayISO = toLocalDateISO(new Date());
+    return (
+      confirmedBookings.find((b) => b.date >= todayISO) ??
+      confirmedBookings[confirmedBookings.length - 1]
+    );
+  }, [confirmedBookings]);
 
   async function handleSaveSettings() {
     setSavingSettings(true);
@@ -115,19 +135,18 @@ export function CalendarSyncSettingsPanel({
   }
 
   async function handleBatchExportConfirmed() {
-    const targets =
-      unsyncedBookings.length > 0 ? unsyncedBookings : confirmedBookings;
-    if (targets.length === 0) return;
+    if (batchTargets.length === 0) return;
 
-    downloadBatchBookingsIcsFile(targets, config.businessName, draft);
-    await onMarkBookingsSynced(targets.map((b) => b.id));
+    if (isDirty) {
+      await onSaveConfig({ ...config, calendarSync: draft });
+    }
+    downloadBatchBookingsIcsFile(batchTargets, config.businessName, draft);
+    await onMarkBookingsSynced(batchTargets.map((b) => b.id));
     setConfirmBatchOpen(false);
     onNotify(
-      `${targets.length} onaylı randevu isimsiz .ics takvim dosyası olarak indirildi.`
+      `${batchTargets.length} onaylı randevu isimsiz .ics takvim dosyası olarak indirildi.`
     );
   }
-
-  const nextUpcoming = confirmedBookings[0];
 
   return (
     <section
@@ -166,9 +185,14 @@ export function CalendarSyncSettingsPanel({
             )}
             target="_blank"
             rel="noopener noreferrer"
+            onClick={() => {
+              if (nextUpcoming.calendarProvider !== 'Google Takvim (Bağlantı)') {
+                void onMarkBookingsSynced([nextUpcoming.id]);
+              }
+            }}
             className="w-full sm:w-auto min-h-10 py-2 px-4 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-xs font-semibold inline-flex items-center justify-center gap-2 shadow-xs transition-colors sm:whitespace-nowrap shrink-0 self-start lg:self-auto text-center"
           >
-            Son Randevuyu Google Takvim’de Aç
+            Sıradaki Randevuyu Google Takvim’de Aç
             <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
           </a>
         )}
@@ -338,12 +362,14 @@ export function CalendarSyncSettingsPanel({
 
             <button
               type="button"
-              disabled={busy || confirmedBookings.length === 0}
+              disabled={busy || batchTargets.length === 0}
               onClick={() => setConfirmBatchOpen(true)}
               className="flex-1 h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
-              Takvime Aktar ({confirmedBookings.length})
+              {unsyncedBookings.length > 0
+                ? `Takvime Aktar (${batchTargets.length})`
+                : `Tümünü Yeniden İndir (${batchTargets.length})`}
             </button>
           </div>
         </div>
@@ -371,9 +397,10 @@ export function CalendarSyncSettingsPanel({
                   Toplu Takvim Aktarımı
                 </h3>
                 <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                  {confirmedBookings.length} onaylı randevu tek bir takvim dosyasında
-                  toplanacaktır. Google, Apple veya Outlook Takvim’e tek tıkla içe
-                  aktarabilirsiniz.
+                  {unsyncedBookings.length > 0
+                    ? `Henüz aktarılmamış ${batchTargets.length} onaylı randevu tek bir isimsiz .ics takvim dosyasında toplanacaktır.`
+                    : `Tüm ${batchTargets.length} onaylı randevu tek bir isimsiz .ics takvim dosyası olarak yeniden indirilecektir.`}{' '}
+                  Google, Apple veya Outlook Takvim’e tek tıkla içe aktarabilirsiniz.
                 </p>
               </div>
               <button
@@ -387,7 +414,7 @@ export function CalendarSyncSettingsPanel({
             </div>
 
             <ul className="max-h-40 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/80 text-xs">
-              {confirmedBookings.slice(0, 5).map((bk) => (
+              {batchTargets.slice(0, 5).map((bk) => (
                 <li
                   key={bk.id}
                   className="px-3.5 py-2 flex items-center justify-between gap-2"
@@ -400,6 +427,11 @@ export function CalendarSyncSettingsPanel({
                   </span>
                 </li>
               ))}
+              {batchTargets.length > 5 && (
+                <li className="px-3.5 py-2 text-[11px] font-medium text-slate-500 dark:text-slate-400 text-center">
+                  +{batchTargets.length - 5} randevu daha dosyaya eklenecek
+                </li>
+              )}
             </ul>
 
             <div className="flex items-center justify-end gap-2.5 pt-2">

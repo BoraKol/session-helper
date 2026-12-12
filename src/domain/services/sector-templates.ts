@@ -460,7 +460,21 @@ export function validateBusinessConfig(config: BusinessConfig): {
   if (!Array.isArray(config.services) || config.services.length === 0) {
     return { valid: false, error: 'En az bir hizmet tanımlamalısınız.' };
   }
+  for (const srv of config.services) {
+    if (!srv.name || srv.name.trim().length < 2) {
+      return {
+        valid: false,
+        error: 'Her hizmet adı en az 2 karakter olmalıdır.',
+      };
+    }
+  }
   for (const q of config.intakeQuestions) {
+    if (!q.prompt || q.prompt.trim().length < 5) {
+      return {
+        valid: false,
+        error: 'Ön görüşme soruları en az 5 karakter olmalıdır (kullanmıyorsanız silebilirsiniz).',
+      };
+    }
     const check = validateIntakeQuestionNonMedical(q.prompt);
     if (!check.valid) {
       return { valid: false, error: check.reason };

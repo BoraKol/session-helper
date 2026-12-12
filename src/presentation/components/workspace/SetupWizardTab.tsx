@@ -52,6 +52,7 @@ interface SetupWizardTabProps {
   isCloudAccount?: boolean;
   busy: boolean;
   onSaveConfig: (nextConfig: BusinessConfig) => Promise<void>;
+  onSwitchSector?: (sector: SectorKey) => void;
   onMarkBookingsSynced: (bookingIds: string[]) => Promise<void>;
   onSelectSavedProfile: (profile: BusinessConfig) => Promise<void>;
   onDeleteSavedProfile: (profileId: string) => void;
@@ -71,6 +72,7 @@ export default function SetupWizardTab({
   isCloudAccount = false,
   busy,
   onSaveConfig,
+  onSwitchSector,
   onMarkBookingsSynced,
   onSelectSavedProfile,
   onDeleteSavedProfile,
@@ -144,10 +146,13 @@ export default function SetupWizardTab({
     if (focusTimerRef.current !== null) {
       window.clearTimeout(focusTimerRef.current);
     }
-    focusTimerRef.current = window.setTimeout(
-      () => businessInputRef.current?.focus(),
-      60
-    );
+    focusTimerRef.current = window.setTimeout(() => {
+      businessInputRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+      });
+      businessInputRef.current?.focus();
+    }, 80);
   }
 
   function handleSelectTemplate(sector: SectorKey) {
@@ -159,14 +164,31 @@ export default function SetupWizardTab({
         id: draft.id || `clinic-${Date.now()}`,
         businessName: draft.businessName,
         practitionerName: draft.practitionerName,
+        whatsappPhone: draft.whatsappPhone,
       });
-    } else {
-      setDraft({
-        ...base,
-        id: draft.id,
-        publicCode: draft.publicCode,
-      });
+      return;
     }
+
+    const isPresetProfile =
+      Boolean((config as { isPreset?: boolean }).isPreset) ||
+      Boolean(config.id?.startsWith('preset-'));
+    if (isPresetProfile && onSwitchSector) {
+      if (config.sector !== sector) {
+        onSwitchSector(sector);
+      }
+      return;
+    }
+
+    // Custom saved clinic: keep identity, phone, schedule, calendar & templates intact
+    setDraft((prev) => ({
+      ...prev,
+      sector: base.sector,
+      services: base.services,
+      intakeQuestions: base.intakeQuestions,
+    }));
+    onNotify(
+      `${SECTOR_SHORT_LABELS[sector]} hizmet şablonu yüklendi; işletme bilgileriniz korundu.`
+    );
   }
 
   function updateService(index: number, patch: Partial<ServiceItem>) {
@@ -299,6 +321,16 @@ export default function SetupWizardTab({
         return;
       }
     }
+    if (draft.services.some((s) => s.name.trim().length < 2)) {
+      setLocalError('Lütfen her hizmet için en az 2 karakterlik bir ad girin.');
+      return;
+    }
+    if (draft.intakeQuestions.some((q) => q.prompt.trim().length < 5)) {
+      setLocalError(
+        'Ön görüşme soruları en az 5 karakter olmalıdır (boş soruları çöp ikonuyla silebilirsiniz).'
+      );
+      return;
+    }
 
     try {
       const nextProfile: BusinessConfig = {
@@ -352,6 +384,9 @@ export default function SetupWizardTab({
   }
 
   function handleDownloadQrPng() {
+    if (!livePublicCode && qrTarget === 'public') {
+      saveDemoPublicPreview(draft, bookings, effectivePublicCode);
+    }
     const qrCanvas = qrContainerRef.current?.querySelector('canvas');
     if (!qrCanvas) return;
 
@@ -428,7 +463,15 @@ export default function SetupWizardTab({
       width - 64
     );
 
-    const filename = `${draft.sector}-session-helper-masa-karti.png`;
+    const safeFileSlug = (draft.businessName.trim() || draft.sector)
+      .toLocaleLowerCase('tr-TR')
+      .replace(/[çğıöşü]/g, (ch) =>
+        ({ ç: 'c', ğ: 'g', ı: 'i', ö: 'o', ş: 's', ü: 'u' })[ch] || ch
+      )
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 36);
+    const filename = `${safeFileSlug || draft.sector}-masa-karti.png`;
     const triggerDownload = (href: string, revokeAfter: boolean) => {
       const a = document.createElement('a');
       a.href = href;
@@ -532,9 +575,9 @@ export default function SetupWizardTab({
       ? window.location.origin
       : 'https://session-helper.vercel.app';
   const livePublicCode =
-    isCloudAccount && config.publicCode ? config.publicCode : '';
+    isCloudAccount && !creatingNew && config.publicCode ? config.publicCode : '';
   const effectivePublicCode =
-    livePublicCode || `demo-${(config.id || draft.id || 'klinik').replace(/[^a-z0-9-]/gi, '').toLowerCase()}`;
+    livePublicCode || `demo-${((creatingNew ? draft.id : config.id || draft.id) || 'klinik').replace(/[^a-z0-9-]/gi, '').toLowerCase()}`;
   const publicAssistantUrl = `${origin}/?randevu=${encodeURIComponent(effectivePublicCode)}`;
   const activeQrValue = qrTarget === 'public' ? publicAssistantUrl : qrDeepLink;
 
@@ -547,8 +590,13 @@ export default function SetupWizardTab({
     window.open(publicAssistantUrl, '_blank', 'noopener,noreferrer');
   }
 
-  const safeAttrBusiness = clinicDisplayName.replace(/"/g, '&quot;');
+  const safeAttrBusiness = clinicDisplayName
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
   const waAttr = hasWhatsAppPhone ? ` data-wa="${sanitizedPhone}"` : '';
+  const isWidgetReady = Boolean(livePublicCode || hasWhatsAppPhone);
   const widgetSnippet = livePublicCode
     ? `<script src="${origin}/widget.js" data-business="${safeAttrBusiness}" data-url="${publicAssistantUrl}"${waAttr} async></script>`
     : `<script src="${origin}/widget.js" data-business="${safeAttrBusiness}"${waAttr} async></script>`;
@@ -853,16 +901,26 @@ export default function SetupWizardTab({
                     { label: 'Hafta İçi', days: [1, 2, 3, 4, 5] },
                     { label: 'Pzt–Cmt', days: [1, 2, 3, 4, 5, 6] },
                     { label: '7 Gün', days: [1, 2, 3, 4, 5, 6, 0] },
-                  ].map((preset) => (
-                    <button
-                      key={preset.label}
-                      type="button"
-                      onClick={() => applyWorkingDaysPreset(preset.days)}
-                      className="px-2 py-1 rounded-lg text-[10.5px] font-medium bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-emerald-400 hover:text-emerald-700 dark:hover:text-emerald-300 transition-colors cursor-pointer whitespace-nowrap"
-                    >
-                      {preset.label}
-                    </button>
-                  ))}
+                  ].map((preset) => {
+                    const isPresetActive =
+                      activeWorkingDays.length === preset.days.length &&
+                      preset.days.every((d) => activeWorkingDays.includes(d));
+                    return (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => applyWorkingDaysPreset(preset.days)}
+                        className={cn(
+                          'px-2 py-1 rounded-lg text-[10.5px] font-medium border transition-colors cursor-pointer whitespace-nowrap',
+                          isPresetActive
+                            ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-400 dark:border-emerald-500/45 text-emerald-800 dark:text-emerald-300 font-semibold'
+                            : 'bg-white dark:bg-slate-800 border-slate-200/80 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-emerald-400 hover:text-emerald-700 dark:hover:text-emerald-300'
+                        )}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -1138,11 +1196,17 @@ export default function SetupWizardTab({
             </div>
             <button
               type="submit"
-              disabled={busy}
-              className="px-5 py-2.5 rounded-xl bg-[#10B981] hover:bg-emerald-600 dark:hover:bg-emerald-400 text-white dark:text-slate-950 text-xs font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50 shadow-xs"
+              disabled={busy || (!creatingNew && !hasUnsavedChanges)}
+              className="px-5 py-2.5 rounded-xl bg-[#10B981] hover:bg-emerald-600 dark:hover:bg-emerald-400 text-white dark:text-slate-950 text-xs font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shadow-xs"
             >
               <Save className="w-4 h-4" aria-hidden="true" />
-              {creatingNew ? 'Kaydet ve Listeye Ekle' : 'Değişiklikleri Kaydet'}
+              {busy
+                ? 'Kaydediliyor...'
+                : creatingNew
+                  ? 'Kaydet ve Listeye Ekle'
+                  : hasUnsavedChanges
+                    ? 'Değişiklikleri Kaydet'
+                    : 'Kaydedildi'}
             </button>
           </div>
         </form>
@@ -1237,6 +1301,13 @@ export default function SetupWizardTab({
                   <ExternalLink className="w-3 h-3" aria-hidden="true" />
                 </button>
               </div>
+              {(creatingNew || (isCloudAccount && hasUnsavedChanges)) && (
+                <p className="text-[11px] text-amber-800 dark:text-amber-300 leading-relaxed pt-0.5">
+                  {creatingNew
+                    ? 'Yeni kliniği kaydettiğinizde kalıcı 7/24 linkiniz otomatik oluşur; şimdilik önizleyebilirsiniz.'
+                    : 'Kaydedilmemiş değişiklikleriniz var — yeni saat ve hizmetlerin 7/24 linke yansıması için soldan kaydedin.'}
+                </p>
+              )}
             </div>
 
             <div className="p-3 rounded-xl bg-emerald-50/60 dark:bg-emerald-500/10 border border-emerald-200/70 dark:border-emerald-500/25 space-y-2">
@@ -1533,12 +1604,25 @@ export default function SetupWizardTab({
                   <h2 className="text-sm font-semibold text-[#0F172A] dark:text-slate-100">
                     Web Sitesi Butonu
                   </h2>
-                  <span className="px-1.5 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/80 dark:border-emerald-500/30 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
-                    Gerçek · Kullanıma Hazır
+                  <span
+                    className={cn(
+                      'px-1.5 py-0.5 rounded-md border text-[10px] font-semibold whitespace-nowrap',
+                      isWidgetReady
+                        ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-200/80 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-400'
+                        : 'bg-amber-50 dark:bg-amber-500/15 border-amber-200/80 dark:border-amber-500/30 text-amber-800 dark:text-amber-300'
+                    )}
+                  >
+                    {isWidgetReady
+                      ? 'Gerçek · Kullanıma Hazır'
+                      : 'Numara veya Hesap Gerekli'}
                   </span>
                 </div>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Sitenizin sağ alt köşesine kolayca ekleyin.
+                  {isWidgetReady
+                    ? livePublicCode
+                      ? 'Sitenizin sağ alt köşesine ekleyin; tıklayanlar 7/24 asistanınıza açılır.'
+                      : 'Sitenizin sağ alt köşesine ekleyin; tıklayanlar WhatsApp hattınıza yönlenir.'
+                    : 'Ücretsiz hesapla 7/24 asistana, ya da soldan WhatsApp numaranızı ekleyerek doğrudan hattınıza bağlayın.'}
                 </p>
               </div>
               <button
