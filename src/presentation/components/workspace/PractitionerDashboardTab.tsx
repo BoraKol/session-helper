@@ -208,9 +208,14 @@ export default function PractitionerDashboardTab({
         <section className="lg:col-span-7 bg-white dark:bg-[#0F172A] border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-xl shadow-slate-900/[0.04] dark:shadow-black/40 p-4 sm:p-6 space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h1 className="text-lg font-bold tracking-tight text-[#0F172A] dark:text-slate-50 font-display">
-                Yaklaşan Randevular
-              </h1>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="text-lg font-bold tracking-tight text-[#0F172A] dark:text-slate-50 font-display">
+                  Yaklaşan Randevular
+                </h1>
+                <span className="px-1.5 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/80 dark:border-emerald-500/30 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                  Gerçek Kayıtlar
+                </span>
+              </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 {config.businessName} · {config.assistantTitle || 'Randevu Asistanı'}
               </p>
@@ -533,9 +538,17 @@ export default function PractitionerDashboardTab({
         >
           <div className="space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-base font-semibold tracking-tight text-[#0F172A] dark:text-slate-50">
-                Canlı Sohbet Devralma
-              </h2>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-base font-semibold tracking-tight text-[#0F172A] dark:text-slate-50">
+                  Canlı Sohbet Devralma
+                </h2>
+                <span
+                  title="Bu bölümdeki mesajlaşma uygulama içi sohbet simülasyonu üzerinden çalışır."
+                  className="px-1.5 py-0.5 rounded-md bg-amber-50 dark:bg-amber-500/15 border border-amber-200/80 dark:border-amber-500/30 text-[10px] font-semibold text-amber-800 dark:text-amber-300 whitespace-nowrap"
+                >
+                  Simülasyon
+                </span>
+              </div>
               <button
                 type="button"
                 onClick={onGoToSimulator}

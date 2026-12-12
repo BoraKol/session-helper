@@ -188,6 +188,23 @@ export default function ClientSimulatorTab({
     <div className="flex flex-col lg:flex-row items-stretch gap-5 lg:gap-7">
       {/* LEFT COLUMN: Scenario Pills + Responsive WhatsApp Simulator */}
       <div className="w-full lg:w-[42%] flex flex-col items-center shrink-0">
+        <div className="w-full max-w-[396px] flex items-center justify-between gap-2 mb-1.5 px-0.5">
+          <div className="inline-flex items-center gap-1.5 min-w-0">
+            <span className="text-xs font-semibold text-[#0F172A] dark:text-slate-100 truncate">
+              WhatsApp Sohbet Simülatörü
+            </span>
+            <span
+              title="Gerçek WhatsApp hattınıza mesaj göndermez; danışan akışını uygulama içinde test etmenizi sağlar."
+              className="px-1.5 py-0.5 rounded-md bg-amber-50 dark:bg-amber-500/15 border border-amber-200/80 dark:border-amber-500/30 text-[10px] font-semibold text-amber-800 dark:text-amber-300 whitespace-nowrap shrink-0"
+            >
+              Simülasyon
+            </span>
+          </div>
+          <span className="text-[10px] text-slate-400 dark:text-slate-500 whitespace-nowrap shrink-0">
+            Takvime gerçek işlenir
+          </span>
+        </div>
+
         <div
           role="group"
           aria-label="Hızlı senaryo seçimi"

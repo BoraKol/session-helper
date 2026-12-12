@@ -88,15 +88,15 @@ const PRICING_TIERS: readonly PricingTier[] = [
 const COMMERCIAL_FAQS = [
   {
     id: 'whatsapp-number',
-    question: 'Mevcut klinik WhatsApp numaramı değiştirmem gerekir mi?',
+    question: 'Hangi özellikler hemen gerçek olarak çalışır, hangileri simülasyondur?',
     answer:
-      'Hayır. Kliniğinizin halihazırda kullandığı WhatsApp numarasıyla devam edersiniz. Bekleme alanınıza koyacağınız Masa QR kartı, Instagram profil bağlantınız ve web sitenizdeki randevu butonu danışanlarınızı doğrudan kendi hattınıza yönlendirir.',
+      'Masa QR kartı, web sitenize eklenen WhatsApp randevu butonu, hazır WhatsApp yönlendirme bağlantıları, randevu ve şablon kayıtlarınız, Google/Apple Takvim davetleri ve telefonunuzdan açılan hazır SMS hatırlatmaları hemen gerçek olarak çalışır. Uygulama içindeki WhatsApp sohbet ekranı ve panel içi toplu SMS butonu ise canlı deneme ve akış provası için interaktif simülasyon olarak sunulur.',
   },
   {
     id: 'natural-assistant',
-    question: 'Seans sırasında gelen mesajları gerçekten bir sekreter gibi yanıtlıyor mu?',
+    question: 'Danışanlar mevcut klinik WhatsApp numaram üzerinden mi ulaşır?',
     answer:
-      'Evet. Danışanlarınız "Yarın öğleden sonra uygun musunuz?" gibi doğal cümlelerle veya sesli mesajla yazdığında çalışma saatlerinize, hizmet sürenize ve seans arası molalarınıza göre yalnızca gerçek boş saatleri sunar; çakışma olmadan randevuyu kesinleştirir.',
+      'Evet. Numaranızı değiştirmenize gerek kalmaz. Kurulum ekranından aldığınız Masa QR kartı, Instagram profil bağlantısı ve web sitesi butonu danışanlarınızı doğrudan kendi WhatsApp hattınıza hazır randevu mesajıyla yönlendirir.',
   },
   {
     id: 'privacy-health',

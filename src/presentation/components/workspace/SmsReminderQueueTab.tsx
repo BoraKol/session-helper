@@ -326,9 +326,17 @@ export default function SmsReminderQueueTab({
     <div className="space-y-5">
       <div className="bg-white dark:bg-[#0F172A] border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-sm dark:shadow-black/30 px-4 sm:px-5 py-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div className="space-y-1">
-          <h1 className="text-lg font-bold tracking-tight text-[#0F172A] dark:text-slate-50 font-display">
-            24 Saatlik SMS Hatırlatma Kuyruğu
-          </h1>
+          <div className="flex items-center gap-2 flex-wrap">
+            <h1 className="text-lg font-bold tracking-tight text-[#0F172A] dark:text-slate-50 font-display">
+              24 Saatlik SMS Hatırlatma Kuyruğu
+            </h1>
+            <span
+              title="Telefonla Gönder gerçek SMS uygulamanızı hazır metinle açar; panel içi toplu gönderim simülasyon kaydı oluşturur."
+              className="px-1.5 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/80 dark:border-emerald-500/30 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap"
+            >
+              Telefonla Gerçek · Panelde Simülasyon
+            </span>
+          </div>
           <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed flex flex-wrap items-center gap-x-2 gap-y-0.5">
             <span className="font-semibold text-slate-800 dark:text-slate-200">
               {config.businessName}
@@ -392,7 +400,7 @@ export default function SmsReminderQueueTab({
               aria-hidden="true"
             />
             {dueItems.length > 0
-              ? `Tüm Hazırları Gönder (${dueItems.length})`
+              ? `Hazırları Test Et (${dueItems.length})`
               : 'Hazır Bildirim Yok'}
           </button>
         </div>
@@ -787,13 +795,19 @@ export default function SmsReminderQueueTab({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <a
+                    href={buildNativeSmsUri(activeMessageBody)}
+                    title="Telefonunuzun gerçek SMS uygulamasını bu hazır metinle açar"
+                    className="flex-1 min-w-[150px] h-10 px-4 rounded-xl bg-[#0F172A] hover:bg-slate-800 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-sm transition-colors shrink-0"
+                  >
+                    Telefonla Gerçek SMS Aç
+                    <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                  </a>
+
                   {selectedItem.stage === 'dispatched' ? (
-                    <div className="flex-1 h-10 px-4 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 tabular-nums">
+                    <div className="h-10 px-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 tabular-nums">
                       <CheckCheck className="w-4 h-4" aria-hidden="true" />
-                      SMS Gönderildi
-                      {selectedItem.persisted?.dispatchedAt
-                        ? ` · ${formatTimeTR(selectedItem.persisted.dispatchedAt)}`
-                        : ''}
+                      İletildi İşaretli
                     </div>
                   ) : (
                     <button
@@ -804,26 +818,13 @@ export default function SmsReminderQueueTab({
                         selectedItem.stage === 'skipped'
                       }
                       onClick={() => void handleDispatchSingle(selectedItem)}
-                      className="flex-1 min-w-[140px] h-10 px-4 rounded-xl bg-[#0F172A] hover:bg-slate-800 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 text-xs font-semibold inline-flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                      title="Gerçek operatör SMS'i göndermez; kuyruk akışını test etmek için gönderildi olarak işaretler"
+                      className="h-10 px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed shrink-0"
                     >
-                      <Send
-                        className="w-3.5 h-3.5 text-[#10B981] dark:text-slate-950"
-                        aria-hidden="true"
-                      />
-                      {selectedItem.within24hWindow
-                        ? 'Şimdi SMS Gönder'
-                        : 'Erken SMS Gönder'}
+                      <Send className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                      Gönderildi İşaretle (Simülasyon)
                     </button>
                   )}
-
-                  <a
-                    href={buildNativeSmsUri(activeMessageBody)}
-                    title="Telefonunuzun SMS uygulamasıyla aç"
-                    className="h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 transition-colors shrink-0"
-                  >
-                    Telefonla Gönder
-                    <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                  </a>
 
                   <button
                     type="button"
@@ -852,6 +853,17 @@ export default function SmsReminderQueueTab({
                     )}
                   </button>
                 </div>
+
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                  <strong className="font-semibold text-slate-700 dark:text-slate-300">
+                    Telefonla Gerçek SMS Aç
+                  </strong>{' '}
+                  cihazınızın mesaj uygulamasını hazır metinle açar.{' '}
+                  <strong className="font-semibold text-slate-700 dark:text-slate-300">
+                    Gönderildi İşaretle
+                  </strong>{' '}
+                  yalnızca panel içi takip ve test simülasyonu içindir.
+                </p>
 
                 <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-start gap-2 text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
                   <ShieldCheck

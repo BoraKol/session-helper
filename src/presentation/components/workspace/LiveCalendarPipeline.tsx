@@ -146,9 +146,17 @@ export const LiveCalendarPipeline = memo(function LiveCalendarPipeline({
       <section className="bg-white dark:bg-[#0F172A] border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-xl shadow-slate-900/[0.04] dark:shadow-slate-950/60 overflow-hidden flex flex-col">
         <div className="px-4 sm:px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5">
           <div className="min-w-0">
-            <h2 className="text-[15px] font-semibold tracking-tight text-slate-900 dark:text-slate-50">
-              Randevu Takvimi
-            </h2>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="text-[15px] font-semibold tracking-tight text-slate-900 dark:text-slate-50">
+                Randevu Takvimi
+              </h2>
+              <span
+                title="Randevular hesabınıza gerçek olarak kaydedilir ve Google / Apple Takvim'e tek tıkla aktarılabilir."
+                className="px-1.5 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/80 dark:border-emerald-500/30 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap"
+              >
+                Gerçek Kayıt
+              </span>
+            </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums truncate">
               {config.businessName}
               {config.practitionerName.trim()

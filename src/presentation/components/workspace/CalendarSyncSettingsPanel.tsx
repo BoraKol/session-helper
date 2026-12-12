@@ -145,8 +145,8 @@ export function CalendarSyncSettingsPanel({
               <h2 className="text-base font-bold tracking-tight text-[#0F172A] dark:text-slate-50 font-display">
                 İsimsiz Takvim Entegrasyonu
               </h2>
-              <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
-                Google, Apple ve Outlook Uyumlu
+              <span className="px-1.5 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/80 dark:border-emerald-500/30 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                Gerçek · Kullanıma Hazır
               </span>
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed max-w-2xl">

@@ -881,9 +881,17 @@ export default function SetupWizardTab({
 
           <div className="pt-5 space-y-4">
             <div>
-              <h2 className="text-sm font-semibold text-[#0F172A] dark:text-slate-100">
-                Klinik Masa QR Kartı
-              </h2>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-sm font-semibold text-[#0F172A] dark:text-slate-100">
+                  Klinik Masa QR Kartı
+                </h2>
+                <span
+                  title="İndirdiğiniz QR kartı telefon kamerasıyla okutulduğunda doğrudan gerçek WhatsApp hattınızı açar."
+                  className="px-1.5 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/80 dark:border-emerald-500/30 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap"
+                >
+                  Gerçek · Kullanıma Hazır
+                </span>
+              </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 Bekleme alanına koyun; danışanlar kamerasıyla okutup tek mesajla
                 randevu alsın.
@@ -950,9 +958,14 @@ export default function SetupWizardTab({
 
           <div className="pt-5 space-y-3">
             <div>
-              <h2 className="text-sm font-semibold text-[#0F172A] dark:text-slate-100">
-                Hazır WhatsApp Bağlantıları
-              </h2>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-sm font-semibold text-[#0F172A] dark:text-slate-100">
+                  Hazır WhatsApp Bağlantıları
+                </h2>
+                <span className="px-1.5 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/80 dark:border-emerald-500/30 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                  Gerçek Bağlantı
+                </span>
+              </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 Web sitenizde, Instagram profilinizde veya SMS mesajlarında
                 paylaşın.
@@ -1022,9 +1035,14 @@ export default function SetupWizardTab({
           <div className="pt-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div>
-                <h2 className="text-sm font-semibold text-[#0F172A] dark:text-slate-100">
-                  Web Sitesi Butonu
-                </h2>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="text-sm font-semibold text-[#0F172A] dark:text-slate-100">
+                    Web Sitesi Butonu
+                  </h2>
+                  <span className="px-1.5 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/80 dark:border-emerald-500/30 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                    Gerçek · Kullanıma Hazır
+                  </span>
+                </div>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                   Sitenizin sağ alt köşesine kolayca ekleyin.
                 </p>

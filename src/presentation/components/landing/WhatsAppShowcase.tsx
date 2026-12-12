@@ -554,20 +554,32 @@ export function WhatsAppShowcase({
           })}
         </div>
 
-        <button
-          type="button"
-          onClick={() => setIsFullscreen(true)}
-          className="text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-[#0F172A] dark:hover:text-white inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <Maximize2
-            className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400"
-            aria-hidden="true"
-          />
-          Sunum Modu
-        </button>
+        <div className="flex items-center gap-2.5 shrink-0">
+          <span
+            title="Gerçek WhatsApp hattınıza mesaj göndermez; danışan akışını güvenle test etmeniz içindir."
+            className="px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-500/15 border border-amber-200/80 dark:border-amber-500/30 text-[10px] font-semibold text-amber-800 dark:text-amber-300 whitespace-nowrap"
+          >
+            Simülasyon
+          </span>
+          <button
+            type="button"
+            onClick={() => setIsFullscreen(true)}
+            className="text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-[#0F172A] dark:hover:text-white inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Maximize2
+              className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400"
+              aria-hidden="true"
+            />
+            Sunum Modu
+          </button>
+        </div>
       </div>
 
       {renderWhatsAppWindow(false)}
+
+      <p className="text-[11px] text-slate-500 dark:text-slate-400 text-center sm:text-left">
+        Etkileşimli sohbet simülasyonudur — gerçek WhatsApp hattınıza mesaj göndermez.
+      </p>
 
       {isFullscreen && (
         <div
