@@ -9,6 +9,7 @@ import {
   PayloadTooLargeError,
   readJsonBody,
 } from '../server/http.js';
+import { MemoryRateLimiter } from '../server/rate-limit.js';
 import {
   deleteUserWorkspace,
   loadUserWorkspace,
@@ -17,6 +18,7 @@ import {
 import type { WorkspacePayloadDto } from '../server/types.js';
 
 const MAX_WORKSPACE_BYTES = 512 * 1024; // 512 KB cap protects free tier storage
+const workspaceWriteLimiter = new MemoryRateLimiter(60, 60_000);
 
 function isValidSnapshot(value: unknown): value is WorkspacePayloadDto {
   if (!value || typeof value !== 'object') return false;
@@ -28,6 +30,15 @@ export async function GET(request: Request): Promise<Response> {
   const session = getRequestSession(request);
   if (!session) {
     return errorResponse('Bu işlem için oturum açmanız gerekiyor.', 401, 'UNAUTHORIZED');
+  }
+
+  const limit = workspaceWriteLimiter.check(session.sub);
+  if (!limit.allowed) {
+    return errorResponse(
+      `Çok sık istek gönderildi. Lütfen ${limit.retryAfterSec} saniye bekleyin.`,
+      429,
+      'RATE_LIMITED'
+    );
   }
 
   try {
@@ -53,6 +64,15 @@ export async function PUT(request: Request): Promise<Response> {
   const session = getRequestSession(request);
   if (!session) {
     return errorResponse('Bu işlem için oturum açmanız gerekiyor.', 401, 'UNAUTHORIZED');
+  }
+
+  const limit = workspaceWriteLimiter.check(session.sub);
+  if (!limit.allowed) {
+    return errorResponse(
+      `Çok sık kaydetme isteği gönderildi. Lütfen ${limit.retryAfterSec} saniye bekleyin.`,
+      429,
+      'RATE_LIMITED'
+    );
   }
 
   try {
@@ -91,6 +111,15 @@ export async function DELETE(request: Request): Promise<Response> {
   const session = getRequestSession(request);
   if (!session) {
     return errorResponse('Bu işlem için oturum açmanız gerekiyor.', 401, 'UNAUTHORIZED');
+  }
+
+  const limit = workspaceWriteLimiter.check(session.sub);
+  if (!limit.allowed) {
+    return errorResponse(
+      `Çok sık kaydetme isteği gönderildi. Lütfen ${limit.retryAfterSec} saniye bekleyin.`,
+      429,
+      'RATE_LIMITED'
+    );
   }
 
   try {

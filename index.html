@@ -23,19 +23,7 @@
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@600;700;800&display=swap"
       rel="stylesheet"
     />
-    <script>
-      (function () {
-        try {
-          var pref = localStorage.getItem('session-helper-theme');
-          var sysDark =
-            window.matchMedia &&
-            window.matchMedia('(prefers-color-scheme: dark)').matches;
-          var isDark = pref === 'dark' || (pref !== 'light' && sysDark);
-          document.documentElement.classList.toggle('dark', isDark);
-          document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
-        } catch (e) {}
-      })();
-    </script>
+    <script src="/theme-init.js"></script>
   </head>
   <body class="bg-[#F8FAFC] dark:bg-[#070D19] text-slate-900 dark:text-slate-100 antialiased overflow-x-clip selection:bg-emerald-100 dark:selection:bg-emerald-500/25 selection:text-emerald-950 dark:selection:text-emerald-100">
     <div id="root"></div>

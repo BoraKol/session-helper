@@ -12,14 +12,15 @@ import {
   PayloadTooLargeError,
   readJsonBody,
 } from '../../server/http.js';
+import { containsSensitiveMedicalTerms } from '../../server/public-scheduling.js';
 import { extractClientIp, MemoryRateLimiter } from '../../server/rate-limit.js';
 
-const MAX_AI_REQUEST_BYTES = 32 * 1024;
-const aiRateLimiter = new MemoryRateLimiter(25, 60_000);
+const MAX_AI_REQUEST_BYTES = 24 * 1024;
+const aiRateLimiter = new MemoryRateLimiter(20, 60_000);
 
 function validatePayload(raw: unknown): AiChatRequestPayload | null {
   if (!raw || typeof raw !== 'object') return null;
-  const p = raw as Partial<AiChatRequestPayload>;
+  const p = raw as Record<string, unknown>;
   if (
     typeof p.businessName !== 'string' ||
     typeof p.userMessage !== 'string' ||
@@ -28,29 +29,89 @@ function validatePayload(raw: unknown): AiChatRequestPayload | null {
     return null;
   }
 
+  const services: AiChatRequestPayload['services'] = Array.isArray(p.services)
+    ? p.services
+        .filter((s): s is Record<string, unknown> => Boolean(s && typeof s === 'object'))
+        .slice(0, 10)
+        .map((s) => ({
+          name: String(s.name ?? '').trim().slice(0, 80) || 'Görüşme',
+          durationMinutes: Math.min(
+            180,
+            Math.max(10, Math.round(Number(s.durationMinutes) || 30))
+          ),
+          modes: Array.isArray(s.modes)
+            ? s.modes
+                .filter((m): m is string => typeof m === 'string')
+                .slice(0, 3)
+                .map((m) => m.slice(0, 20))
+            : ['Online'],
+        }))
+    : [];
+
+  const availableSlots: AiChatRequestPayload['availableSlots'] = Array.isArray(
+    p.availableSlots
+  )
+    ? p.availableSlots
+        .filter((s): s is Record<string, unknown> => Boolean(s && typeof s === 'object'))
+        .slice(0, 5)
+        .map((s) => ({
+          dateISO: String(s.dateISO ?? '').trim().slice(0, 16),
+          dateLabel: String(s.dateLabel ?? '').trim().slice(0, 40),
+          times: Array.isArray(s.times)
+            ? s.times
+                .filter((t): t is string => typeof t === 'string')
+                .slice(0, 12)
+                .map((t) => t.trim().slice(0, 10))
+            : [],
+        }))
+    : [];
+
+  const recentTranscript: AiChatRequestPayload['recentTranscript'] =
+    Array.isArray(p.recentTranscript)
+      ? p.recentTranscript
+          .filter((t): t is Record<string, unknown> => Boolean(t && typeof t === 'object'))
+          .slice(-8)
+          .map((t) => ({
+            sender: t.sender === 'client' ? 'client' : 'ai',
+            text: String(t.text ?? '').trim().slice(0, 320),
+          }))
+      : [];
+
+  let pendingBooking: AiChatRequestPayload['pendingBooking'];
+  if (p.pendingBooking && typeof p.pendingBooking === 'object') {
+    const pb = p.pendingBooking as Record<string, unknown>;
+    pendingBooking = {
+      ...(typeof pb.serviceName === 'string'
+        ? { serviceName: pb.serviceName.trim().slice(0, 80) }
+        : {}),
+      ...(typeof pb.mode === 'string'
+        ? { mode: pb.mode.trim().slice(0, 24) }
+        : {}),
+      ...(typeof pb.dateISO === 'string'
+        ? { dateISO: pb.dateISO.trim().slice(0, 16) }
+        : {}),
+      ...(typeof pb.startTime === 'string'
+        ? { startTime: pb.startTime.trim().slice(0, 10) }
+        : {}),
+    };
+  }
+
   return {
-    businessName: p.businessName.slice(0, 120),
-    sector: typeof p.sector === 'string' ? p.sector.slice(0, 40) : 'custom',
+    businessName: p.businessName.trim().slice(0, 120),
+    sector: typeof p.sector === 'string' ? p.sector.trim().slice(0, 40) : 'custom',
     practitionerName:
       typeof p.practitionerName === 'string'
-        ? p.practitionerName.slice(0, 120)
+        ? p.practitionerName.trim().slice(0, 120)
         : 'Uzman',
     workingHoursLabel:
       typeof p.workingHoursLabel === 'string'
-        ? p.workingHoursLabel.slice(0, 120)
+        ? p.workingHoursLabel.trim().slice(0, 120)
         : '09:00 - 18:00',
-    services: Array.isArray(p.services) ? p.services.slice(0, 12) : [],
-    availableSlots: Array.isArray(p.availableSlots)
-      ? p.availableSlots.slice(0, 5)
-      : [],
-    recentTranscript: Array.isArray(p.recentTranscript)
-      ? p.recentTranscript.slice(-8)
-      : [],
-    userMessage: p.userMessage.trim().slice(0, 1000),
-    pendingBooking:
-      p.pendingBooking && typeof p.pendingBooking === 'object'
-        ? p.pendingBooking
-        : undefined,
+    services,
+    availableSlots,
+    recentTranscript,
+    userMessage: p.userMessage.trim().slice(0, 800),
+    pendingBooking,
   };
 }
 
@@ -85,6 +146,14 @@ export async function POST(request: Request): Promise<Response> {
     const payload = validatePayload(raw);
     if (!payload) {
       return errorResponse('Geçersiz yapay zeka sohbet isteği.', 400);
+    }
+
+    // Mandatory server-side KVKK medical guardrail before any external AI call
+    if (containsSensitiveMedicalTerms(payload.userMessage)) {
+      return jsonResponse({
+        fallback: true,
+        reason: 'MEDICAL_GUARD',
+      });
     }
 
     const result = await generateAdaptiveConciergeReply(payload);

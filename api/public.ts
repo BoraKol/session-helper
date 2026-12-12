@@ -35,8 +35,10 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^\d{2}:\d{2}$/;
 
+const publicReadLimiter = new MemoryRateLimiter(45, 60_000);
 const publicChatLimiter = new MemoryRateLimiter(15, 5 * 60_000);
 const publicBookLimiter = new MemoryRateLimiter(5, 15 * 60_000);
+const FORBIDDEN_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
 
 interface PublicPostBody {
   action?: unknown;
@@ -69,6 +71,16 @@ function findRawClinic(
  * Zero login required; never exposes any client names, phones, emails, or logs.
  */
 export async function GET(request: Request): Promise<Response> {
+  const ip = extractClientIp(request);
+  const limit = publicReadLimiter.check(ip);
+  if (!limit.allowed) {
+    return errorResponse(
+      `Çok fazla istek gönderildi. Lütfen ${limit.retryAfterSec} saniye sonra tekrar deneyin.`,
+      429,
+      'RATE_LIMITED'
+    );
+  }
+
   const url = new URL(request.url);
   const code = (url.searchParams.get('code') || '').trim().toLowerCase();
 
@@ -344,6 +356,8 @@ export async function POST(request: Request): Promise<Response> {
         for (const [k, v] of Object.entries(
           body.intakeAnswers as Record<string, unknown>
         ).slice(0, 4)) {
+          const cleanKey = k.trim().slice(0, 40);
+          if (!cleanKey || FORBIDDEN_KEYS.has(cleanKey)) continue;
           if (typeof v === 'string' && v.trim()) {
             if (containsSensitiveMedicalTerms(v)) {
               return errorResponse(
@@ -352,7 +366,7 @@ export async function POST(request: Request): Promise<Response> {
                 'MEDICAL_GUARD'
               );
             }
-            intakeAnswers[k.slice(0, 40)] = v.trim().slice(0, 240);
+            intakeAnswers[cleanKey] = v.trim().slice(0, 240);
           }
         }
       }
@@ -383,7 +397,7 @@ export async function POST(request: Request): Promise<Response> {
           clinic,
           clinicId: found.clinicId,
           allBookings: found.snapshot.bookings ?? [],
-          days: 7,
+          days: 10,
         });
 
         const matchingDay = (slotsByService[service.id] ?? []).find(

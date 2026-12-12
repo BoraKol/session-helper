@@ -35,7 +35,8 @@ function verifyMetaSignature(
   signatureHeader: string | null,
   appSecret: string
 ): boolean {
-  if (!appSecret) return true;
+  // Fail-closed: never accept unsigned webhook POSTs when appSecret is missing
+  if (!appSecret) return false;
   if (!signatureHeader || !signatureHeader.startsWith('sha256=')) return false;
   const expected = `sha256=${createHmac('sha256', appSecret).update(rawBody, 'utf8').digest('hex')}`;
   return safeEqualString(signatureHeader, expected);
@@ -143,10 +144,16 @@ export async function POST(request: Request): Promise<Response> {
     for (const entry of payload.entry ?? []) {
       for (const change of entry.changes ?? []) {
         for (const msg of change.value?.messages ?? []) {
-          if (msg.from && msg.type === 'text' && msg.text?.body?.trim()) {
+          const cleanFrom =
+            typeof msg.from === 'string' ? msg.from.replace(/\D/g, '') : '';
+          if (
+            /^\d{10,15}$/.test(cleanFrom) &&
+            msg.type === 'text' &&
+            msg.text?.body?.trim()
+          ) {
             incoming.push({
-              from: msg.from,
-              text: msg.text.body.trim(),
+              from: cleanFrom,
+              text: msg.text.body.trim().slice(0, 600),
             });
           }
         }

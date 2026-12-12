@@ -143,6 +143,11 @@ export function getRequestSession(request: Request): SessionTokenPayload | null 
  * Lightweight same-origin check for mutating cookie-authenticated requests.
  */
 export function isAllowedOrigin(request: Request): boolean {
+  const fetchSite = request.headers.get('sec-fetch-site')?.trim().toLowerCase();
+  if (fetchSite === 'cross-site') {
+    return false;
+  }
+
   const origin = request.headers.get('origin');
   if (!origin) return true;
   try {

@@ -146,7 +146,28 @@ test('api/ai/chat: returns clean fallback when GEMINI_API_KEY is unset and block
       })
     );
     assert.equal(csrfRes.status, 403);
+
+    // Server-side KVKK medical guardrail blocks health text even when GEMINI_API_KEY is configured
+    process.env.GEMINI_API_KEY = 'fake-test-gemini-key-12345';
+    const medicalRes = await aiChatPost(
+      new Request('https://app.example.com/api/ai/chat', {
+        method: 'POST',
+        headers: {
+          origin: 'https://app.example.com',
+          'x-forwarded-for': '198.51.100.77',
+        },
+        body: JSON.stringify({
+          businessName: 'Test Klinik',
+          userMessage: 'Panik atak teşhisim ve antidepresan dozumu soracaktım',
+        }),
+      })
+    );
+    assert.equal(medicalRes.status, 200);
+    const medBody = (await medicalRes.json()) as { fallback: boolean; reason: string };
+    assert.equal(medBody.fallback, true);
+    assert.equal(medBody.reason, 'MEDICAL_GUARD');
   } finally {
     if (prevKey !== undefined) process.env.GEMINI_API_KEY = prevKey;
+    else delete process.env.GEMINI_API_KEY;
   }
 });

@@ -181,6 +181,11 @@ test('server-http: HttpOnly cookie serialization, parsing, and origin CSRF guard
   });
   assert.equal(isAllowedOrigin(crossOriginReq), false);
 
+  const crossFetchSiteReq = new Request('https://app.example.com/api/workspace', {
+    headers: { 'sec-fetch-site': 'cross-site' },
+  });
+  assert.equal(isAllowedOrigin(crossFetchSiteReq), false);
+
   const forwardedHostReq = new Request('https://internal.vercel.local/api/auth/verify-email', {
     headers: {
       origin: 'https://session-helper.vercel.app',
@@ -493,6 +498,15 @@ test('api-webhooks-whatsapp: verifies Meta challenge handshake and X-Hub-Signatu
     process.env.WHATSAPP_VERIFY_TOKEN = 'verify-token-xyz';
     process.env.WHATSAPP_ACCESS_TOKEN = 'meta-access-token';
     process.env.WHATSAPP_PHONE_NUMBER_ID = '1234567890';
+    // Fail-closed: missing WHATSAPP_APP_SECRET must reject unsigned webhook POSTs with 403
+    const unsignedNoSecretPost = await whatsappWebhookPost(
+      new Request('https://app.example.com/api/webhooks/whatsapp', {
+        method: 'POST',
+        body: JSON.stringify({ entry: [] }),
+      })
+    );
+    assert.equal(unsignedNoSecretPost.status, 403);
+
     process.env.WHATSAPP_APP_SECRET = 'meta-app-secret';
 
     const okChallenge = await whatsappWebhookGet(
