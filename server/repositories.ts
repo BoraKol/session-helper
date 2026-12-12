@@ -156,21 +156,13 @@ export async function issueAuthToken(params: {
   const sql = getSqlClient();
   await ensureDatabaseSchema(sql);
 
-  if (params.purpose === 'password_reset') {
-    // Password resets strictly allow only the newest token
-    await sql`
-      DELETE FROM sh_auth_tokens
-      WHERE user_id = ${params.userId} AND purpose = ${params.purpose}
-    `;
-  } else {
-    // For email_verify, prune only expired tokens so an earlier email in a Gmail thread still works!
-    await sql`
-      DELETE FROM sh_auth_tokens
-      WHERE user_id = ${params.userId}
-        AND purpose = ${params.purpose}
-        AND expires_at <= NOW()
-    `;
-  }
+  // Prune only expired tokens so an earlier email in a Gmail thread still works until one is used
+  await sql`
+    DELETE FROM sh_auth_tokens
+    WHERE user_id = ${params.userId}
+      AND purpose = ${params.purpose}
+      AND expires_at <= NOW()
+  `;
 
   await sql`
     INSERT INTO sh_auth_tokens (token_hash, user_id, purpose, expires_at)
@@ -273,8 +265,16 @@ export async function updateUserPassword(
 
   await sql`
     UPDATE sh_users
-    SET password_salt = ${salt}, password_hash = ${hash}
+    SET password_salt = ${salt},
+        password_hash = ${hash},
+        email_verified = TRUE
     WHERE id = ${userId}
+  `;
+
+  // Immediately revoke all remaining password reset tokens for this account
+  await sql`
+    DELETE FROM sh_auth_tokens
+    WHERE user_id = ${userId} AND purpose = 'password_reset'
   `;
 }
 

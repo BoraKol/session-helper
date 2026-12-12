@@ -143,6 +143,17 @@ export async function POST(request: Request): Promise<Response> {
       return errorResponse(err.message, 503, 'DB_NOT_CONFIGURED');
     }
     logServerError('auth/password-reset', err);
+    if (
+      err instanceof Error &&
+      /HTTP 403/i.test(err.message) &&
+      /resend/i.test(err.message)
+    ) {
+      return errorResponse(
+        'E-posta gönderim servisi şu an test modunda olduğu için yalnızca doğrulanmış yönetici e-postasına gönderim yapabiliyor. Tüm kullanıcılara gönderim için alan adı doğrulaması gerekir.',
+        503,
+        'EMAIL_SANDBOX_RESTRICTED'
+      );
+    }
     return errorResponse(
       'Şifre sıfırlama işlemi sırasında bir hata oluştu.',
       500

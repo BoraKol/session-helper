@@ -230,6 +230,7 @@ function AuthenticatedWorkspaceApp() {
             storageMode={ws.storageMode}
             onResetComplete={() => setResetToken(null)}
             onBackToLanding={returnToLanding}
+            onNotify={ws.notify}
           />
           <Toast
             message={ws.toastMessage}

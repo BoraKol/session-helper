@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   Eye,
@@ -23,6 +23,7 @@ interface AuthGateProps {
   storageMode?: StorageMode;
   onResetComplete?: () => void;
   onBackToLanding?: () => void;
+  onNotify?: (message: string, tone?: 'success' | 'error' | 'info') => void;
 }
 
 const EDITORIAL_PILLARS = [
@@ -53,6 +54,7 @@ export function AuthGate({
   storageMode = 'local-browser',
   onResetComplete,
   onBackToLanding,
+  onNotify,
 }: AuthGateProps) {
   const isCloudDb = storageMode === 'neon-postgres';
   const [mode, setMode] = useState<'login' | 'register' | 'forgot' | 'reset'>(
@@ -61,10 +63,18 @@ export function AuthGate({
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [forgotCooldown, setForgotCooldown] = useState(0);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [infoText, setInfoText] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (forgotCooldown <= 0) return;
+    const t = window.setTimeout(() => setForgotCooldown((s) => s - 1), 1000);
+    return () => window.clearTimeout(t);
+  }, [forgotCooldown]);
 
   const passwordStrength =
     password.length === 0
@@ -96,17 +106,31 @@ export function AuthGate({
     setBusy(true);
     try {
       if (mode === 'forgot') {
+        if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+          setErrorText('Lütfen geçerli bir e-posta adresi girin.');
+          return;
+        }
         const res = await appContainer.backendStatus.requestJson<{
           message?: string;
         }>('/api/auth/password-reset', {
           method: 'POST',
-          body: JSON.stringify({ action: 'request', email }),
+          body: JSON.stringify({ action: 'request', email: email.trim() }),
         });
-        setInfoText(
+        const msg =
           res.message ||
-            'Bu e-posta adresine kayıtlı bir hesap varsa şifre sıfırlama bağlantısı gönderildi.'
-        );
+          'Bu e-posta adresine kayıtlı bir hesap varsa şifre sıfırlama bağlantısı gönderildi.';
+        setInfoText(msg);
+        setForgotCooldown(30);
+        onNotify?.(msg, 'success');
       } else if (mode === 'reset') {
+        if (password.length < 6) {
+          setErrorText('Yeni şifreniz en az 6 karakter olmalıdır.');
+          return;
+        }
+        if (password !== confirmPassword) {
+          setErrorText('Girdiğiniz şifreler eşleşmiyor. Lütfen kontrol edin.');
+          return;
+        }
         const res = await appContainer.backendStatus.requestJson<{
           message?: string;
         }>('/api/auth/password-reset', {
@@ -117,12 +141,14 @@ export function AuthGate({
             newPassword: password,
           }),
         });
-        setPassword('');
-        setMode('login');
-        setInfoText(
+        const msg =
           res.message ||
-            'Şifreniz güncellendi. Yeni şifrenizle giriş yapabilirsiniz.'
-        );
+          'Şifreniz güncellendi. Yeni şifrenizle giriş yapabilirsiniz.';
+        setPassword('');
+        setConfirmPassword('');
+        setMode('login');
+        setInfoText(msg);
+        onNotify?.(msg, 'success');
         onResetComplete?.();
       } else if (mode === 'register') {
         await appContainer.authRepository.register({
@@ -240,22 +266,26 @@ export function AuthGate({
           </div>
 
           <div className="w-full bg-white dark:bg-[#0F172A] border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-xl shadow-slate-900/[0.05] dark:shadow-black/50 p-6 sm:p-8 space-y-5">
-            {/* Instant Free Demo CTA */}
-            <button
-              type="button"
-              disabled={busy}
-              onClick={handleDemoEntry}
-              className="w-full h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-400 active:scale-[0.99] text-white dark:text-slate-950 text-xs font-bold inline-flex items-center justify-center gap-2 transition-all shadow-sm cursor-pointer disabled:opacity-60"
-            >
-              <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
-              Anında Ücretsiz Demo Çalışma Alanını Aç
-            </button>
+            {(mode === 'login' || mode === 'register') && (
+              <>
+                {/* Instant Free Demo CTA */}
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleDemoEntry}
+                  className="w-full h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-400 active:scale-[0.99] text-white dark:text-slate-950 text-xs font-bold inline-flex items-center justify-center gap-2 transition-all shadow-sm cursor-pointer disabled:opacity-60"
+                >
+                  <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  Anında Ücretsiz Demo Çalışma Alanını Aç
+                </button>
 
-            <div className="flex items-center gap-3 text-[11px] text-slate-400 dark:text-slate-500">
-              <span className="flex-1 h-px bg-slate-200 dark:bg-slate-800" />
-              <span>veya e-posta hesabınız ile</span>
-              <span className="flex-1 h-px bg-slate-200 dark:bg-slate-800" />
-            </div>
+                <div className="flex items-center gap-3 text-[11px] text-slate-400 dark:text-slate-500">
+                  <span className="flex-1 h-px bg-slate-200 dark:bg-slate-800" />
+                  <span>veya e-posta hesabınız ile</span>
+                  <span className="flex-1 h-px bg-slate-200 dark:bg-slate-800" />
+                </div>
+              </>
+            )}
 
             {/* Segmented Mode Switcher */}
             <div className="space-y-3.5">
@@ -496,13 +526,39 @@ export function AuthGate({
                 </div>
               )}
 
+              {mode === 'reset' && (
+                <div>
+                  <label
+                    htmlFor="auth-password-confirm"
+                    className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                  >
+                    Yeni Şifre (Tekrar)
+                  </label>
+                  <div className="relative">
+                    <Lock
+                      className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                      aria-hidden="true"
+                    />
+                    <input
+                      id="auth-password-confirm"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder="Yeni şifrenizi tekrar girin"
+                      className="w-full h-11 pl-10 pr-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-700/80 text-sm sm:text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-500 transition-colors"
+                    />
+                  </div>
+                </div>
+              )}
+
               {errorText && <AlertBanner message={errorText} tone="error" />}
               {infoText && <AlertBanner message={infoText} tone="info" />}
 
               <button
                 type="submit"
-                disabled={busy}
-                className="w-full h-11 px-4 rounded-xl bg-[#0F172A] hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 dark:border dark:border-slate-700 active:scale-[0.99] text-white text-xs font-semibold transition-all cursor-pointer disabled:opacity-60"
+                disabled={busy || (mode === 'forgot' && forgotCooldown > 0)}
+                className="w-full h-11 px-4 rounded-xl bg-[#0F172A] hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 dark:border dark:border-slate-700 active:scale-[0.99] text-white text-xs font-semibold transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 {busy
                   ? 'İşleniyor...'
@@ -511,7 +567,9 @@ export function AuthGate({
                     : mode === 'register'
                       ? 'Ücretsiz Hesap Oluştur'
                       : mode === 'forgot'
-                        ? 'Sıfırlama Bağlantısı Gönder'
+                        ? forgotCooldown > 0
+                          ? `Tekrar gönder (${forgotCooldown}s)`
+                          : 'Sıfırlama Bağlantısı Gönder'
                         : 'Yeni Şifreyi Kaydet'}
               </button>
 
@@ -519,9 +577,15 @@ export function AuthGate({
                 <button
                   type="button"
                   onClick={() => {
+                    const wasReset = mode === 'reset';
                     setMode('login');
+                    setPassword('');
+                    setConfirmPassword('');
                     setErrorText(null);
                     setInfoText(null);
+                    if (wasReset) {
+                      onResetComplete?.();
+                    }
                   }}
                   className="w-full text-center text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer"
                 >
