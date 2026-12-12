@@ -63,6 +63,7 @@ export interface SmsQueueItem {
   scheduledForISO: string;
   hoursUntilAppointment: number;
   within24hWindow: boolean;
+  templateTrigger?: 'reminder_24h' | 'reminder_2h';
   stage: SmsQueueStage;
   messageBody: string;
   defaultMessageBody: string;
@@ -77,6 +78,9 @@ export interface SmsQueueSummary {
   dispatchedCount: number;
   skippedCount: number;
   failedCount: number;
+  windowHours: number;
+  dueSegments: number;
+  upcomingSegments: number;
   pendingSegments: number;
   dispatchedSegments: number;
   auto24hEnabled: boolean;

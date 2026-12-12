@@ -123,9 +123,37 @@ export async function GET(request: Request): Promise<Response> {
           continue;
         }
 
+        const clinicId =
+          typeof booking.clinicId === 'string' ? booking.clinicId : '';
+        const clinic =
+          clinicsById.get(clinicId) ?? ws.snapshot.clinics?.[0] ?? {};
+
+        // Honor clinic's 24h automation toggle & timing window from Şablonlar / SMS Kuyruğu
+        const rawTemplates = Array.isArray(clinic.reminderTemplates)
+          ? (clinic.reminderTemplates as Array<Record<string, unknown>>)
+          : [];
+        const tpl24h = rawTemplates.find(
+          (t) => t && t.trigger === 'reminder_24h'
+        );
+        if (tpl24h && tpl24h.enabled === false) {
+          skippedCount += 1;
+          continue;
+        }
+        const configuredHours =
+          typeof tpl24h?.timingHours === 'number' &&
+          Number.isFinite(tpl24h.timingHours) &&
+          tpl24h.timingHours >= 1 &&
+          tpl24h.timingHours <= 72
+            ? tpl24h.timingHours
+            : 24;
+        const effectiveWindowHours = Math.max(
+          REMINDER_WINDOW_HOURS,
+          configuredHours + 12
+        );
+
         const appointmentMs = parseBookingDateTimeMs(date, startTime);
         const hoursUntil = (appointmentMs - nowMs) / (1000 * 60 * 60);
-        if (hoursUntil <= 0 || hoursUntil > REMINDER_WINDOW_HOURS) {
+        if (hoursUntil <= 0 || hoursUntil > effectiveWindowHours) {
           skippedCount += 1;
           continue;
         }
@@ -137,10 +165,6 @@ export async function GET(request: Request): Promise<Response> {
           continue;
         }
 
-        const clinicId =
-          typeof booking.clinicId === 'string' ? booking.clinicId : '';
-        const clinic =
-          clinicsById.get(clinicId) ?? ws.snapshot.clinics?.[0] ?? {};
         const businessName =
           typeof clinic.businessName === 'string'
             ? clinic.businessName

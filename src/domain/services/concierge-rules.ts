@@ -18,6 +18,11 @@ import {
   shortHashRef,
 } from './privacy-guard';
 import {
+  getDefaultReminderTemplates,
+  renderReminderPreview,
+  sanitizeReminderTemplates,
+} from './reminder-service';
+import {
   createZeroPiiBooking,
   formatWorkingDaysLabelTR,
   generateSafeId,
@@ -635,10 +640,34 @@ const handleSchedulingIntent: PipelineHandler = (ctx) => {
     const greetingPrefix =
       effectiveName !== 'Danışan' ? `Teşekkürler ${effectiveName}. ` : 'Harika. ';
 
+    const defaultTemplates = getDefaultReminderTemplates({
+      sector: ctx.config.sector,
+      businessName: ctx.config.businessName,
+      practitionerName: ctx.config.practitionerName,
+    });
+    const clinicTemplates = sanitizeReminderTemplates(
+      ctx.config.reminderTemplates,
+      defaultTemplates
+    );
+    const confirmationTpl = clinicTemplates.find(
+      (t) => t.trigger === 'confirmation' && t.enabled
+    );
+    const confirmationText = confirmationTpl
+      ? renderReminderPreview(confirmationTpl.body, {
+          businessName: ctx.config.businessName,
+          practitionerName: ctx.config.practitionerName,
+          serviceName: booking.serviceName,
+          dateLabel: formatDateShortTR(booking.date),
+          timeLabel: `${booking.startTime}–${booking.endTime}`,
+          mode: booking.mode,
+          meetingLink: booking.meetingLink,
+        })
+      : `${greetingPrefix}${formatDateShortTR(booking.date)} saat ${booking.startTime}–${booking.endTime} için **${booking.serviceName}** (${booking.mode}) randevunuz onaylandı. İsimsiz takvim davetiniz aşağıda hazırlandı.`;
+
     ctx.newMessages.push({
       id: generateSafeId('m'),
       sender: 'ai',
-      text: `${greetingPrefix}${formatDateShortTR(booking.date)} saat ${booking.startTime}–${booking.endTime} için **${booking.serviceName}** (${booking.mode}) randevunuz onaylandı. İsimsiz takvim davetiniz aşağıda hazırlandı.`,
+      text: confirmationText,
       timestamp: new Date(ctx.now.getTime() + 10).toISOString(),
       bookingCard: {
         bookingCode: booking.bookingCode,

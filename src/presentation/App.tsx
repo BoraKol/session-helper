@@ -417,7 +417,14 @@ function AuthenticatedWorkspaceApp() {
                   onUpdateBookingStatus={ws.updateBookingStatus}
                   onCreateManualBooking={ws.createManualBooking}
                   onGoToSimulator={() => ws.setActiveTab('simulator')}
-                  onOpenCalendarSettings={() => ws.setActiveTab('wizard')}
+                  onOpenCalendarSettings={() => {
+                    ws.setActiveTab('wizard');
+                    window.setTimeout(() => {
+                      document
+                        .getElementById('calendar-sync-settings')
+                        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }, 120);
+                  }}
                   onNotify={ws.notify}
                 />
               )}
@@ -444,6 +451,8 @@ function AuthenticatedWorkspaceApp() {
                   config={ws.activeClinic}
                   busy={ws.busy}
                   onSaveConfig={ws.saveConfig}
+                  onOpenSmsQueue={() => ws.setActiveTab('sms')}
+                  onOpenSimulator={() => ws.setActiveTab('simulator')}
                   onNotify={ws.notify}
                 />
               )}

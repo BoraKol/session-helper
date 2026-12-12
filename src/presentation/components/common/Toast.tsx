@@ -53,7 +53,7 @@ export const Toast = memo(function Toast({
     <div
       role={tone === 'error' ? 'alert' : 'status'}
       aria-live={tone === 'error' ? 'assertive' : 'polite'}
-      className="fixed top-4 right-4 left-4 sm:left-auto z-[70] flex justify-center sm:justify-end pointer-events-none pt-[env(safe-area-inset-top)]"
+      className="fixed bottom-4 right-4 left-4 sm:left-auto z-[70] flex justify-center sm:justify-end pointer-events-none pb-[env(safe-area-inset-bottom)]"
     >
       <div
         key={toastKey ?? message}

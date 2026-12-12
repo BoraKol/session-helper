@@ -693,3 +693,104 @@ test('weekly workingDays & lunchBreak: blocks closed weekdays, skips lunch, and 
   assert.equal(lunchMsg.createdBooking, undefined);
   assert.match(lunchMsg.newMessages.at(-1)?.text ?? '', /öğle molamız/i);
 });
+
+test('sms-queue & templates workflow: dynamic window, split segments, working-hours samples, and live confirmation template', () => {
+  // Saturday 20:05 when Sunday is closed — sample bookings must NEVER fall outside workStart..workEnd or on Sunday
+  const satEvening = new Date(2026, 11, 12, 20, 5, 0, 0);
+  const clinic = {
+    ...SECTOR_TEMPLATES.psychology,
+    workingDays: [1, 2, 3, 4, 5, 6],
+    workStart: '09:30',
+    workEnd: '20:30',
+    lunchBreak: { enabled: true, start: '12:30', end: '13:30' },
+  };
+  const sample = buildSample24hBookings(clinic, satEvening);
+  assert.equal(sample.bookings.length, 3);
+  for (const b of sample.bookings) {
+    assert.ok(
+      b.startTime >= '09:30' && b.endTime <= '20:30',
+      `Sample booking ${b.date} ${b.startTime}-${b.endTime} must stay inside 09:30-20:30`
+    );
+    const [y, m, d] = b.date.split('-').map(Number);
+    const weekday = new Date(y, m - 1, d).getDay();
+    assert.notEqual(weekday, 0, 'Sample booking must not land on closed Sunday');
+  }
+
+  // Dynamic 48h window from reminder_24h template + independent dueSegments vs upcomingSegments
+  const defaults = getDefaultReminderTemplates({
+    sector: clinic.sector,
+    businessName: clinic.businessName,
+    practitionerName: clinic.practitionerName,
+  });
+  const custom48hConfig = {
+    ...clinic,
+    reminderTemplates: defaults.map((t) =>
+      t.trigger === 'reminder_24h'
+        ? { ...t, timingHours: 48 }
+        : t.trigger === 'confirmation'
+          ? {
+              ...t,
+              body: 'Özel Onay: {klinik_adi} · {hizmet_adi} · {tarih} {saat}',
+            }
+          : t
+    ),
+  };
+
+  const fixedNow = new Date(2026, 11, 14, 10, 0, 0, 0); // Monday 10:00
+  const nearBooking: BookingRecord = {
+    ...sample.bookings[0],
+    id: 'bk-near',
+    date: '2026-12-14',
+    startTime: '11:30', // 1.5h ahead -> triggers reminder_2h
+    endTime: '11:50',
+  };
+  const midBooking: BookingRecord = {
+    ...sample.bookings[1],
+    id: 'bk-mid',
+    date: '2026-12-15',
+    startTime: '16:00', // 30h ahead -> inside 48h window!
+    endTime: '16:50',
+  };
+
+  const queue = buildSmsReminderQueue({
+    bookings: [nearBooking, midBooking],
+    sessions: sample.sessions,
+    config: custom48hConfig,
+    persistedReminders: [],
+    now: fixedNow,
+  });
+
+  assert.equal(queue.summary.windowHours, 48);
+  assert.equal(queue.summary.dueNowCount, 2);
+  assert.equal(queue.summary.upcomingCount, 0);
+  assert.equal(
+    queue.summary.upcomingSegments,
+    0,
+    'upcomingSegments must be 0 when upcomingCount is 0'
+  );
+  assert.ok(queue.summary.dueSegments > 0);
+  const nearItem = queue.items.find((i) => i.booking.id === 'bk-near');
+  assert.equal(nearItem?.templateTrigger, 'reminder_2h');
+
+  // Concierge confirmation uses customized confirmation template
+  const session: ChatSession = {
+    sessionId: 'sess-tpl-confirm',
+    hashedPhone: 'a'.repeat(64),
+    displayPhoneMasked: '+90 532 *** ** 11',
+    localClientName: 'Mert Kaya',
+    consentStatus: 'CONSENT_GRANTED',
+    humanTakeover: false,
+    messages: [],
+    intakeAnswers: {},
+    updatedAt: '2026-12-14T10:00:00.000Z',
+  };
+  const confirmed = processConciergeMessage({
+    config: custom48hConfig,
+    session,
+    bookings: [],
+    text: 'Yarın 14:00 için online ön görüşme onaylıyorum',
+    nowISO: '2026-12-14T10:00:00.000Z',
+  });
+  assert.ok(confirmed.createdBooking);
+  assert.match(confirmed.newMessages.at(-1)?.text ?? '', /Özel Onay:/);
+});

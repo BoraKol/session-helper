@@ -29,6 +29,7 @@ import type {
 } from '@/domain/entities';
 import {
   buildNativeSmsUri,
+  buildSmsMessageForTrigger,
   buildSmsReminderQueue,
   buildWhatsAppReminderUrl,
   calculateSmsMetrics,
@@ -219,33 +220,33 @@ export default function SmsReminderQueueTab({
     () => [
       {
         id: 'due',
-        label: '24 Saat Penceresinde',
+        label: `${summary.windowHours} Saat Penceresinde`,
         value: summary.dueNowCount,
         subtitle:
           summary.dueNowCount > 0
-            ? 'Önizleme ve gönderime hazır'
+            ? `${summary.dueSegments} SMS parçası gönderime hazır`
             : 'Bekleyen acil hatırlatma yok',
         accent: summary.dueNowCount > 0 ? 'amber' : 'default',
         testId: 'sms-metric-due-now',
       },
       {
         id: 'upcoming',
-        label: 'Planlanan (24s+)',
+        label: `Planlanan (${summary.windowHours}s+)`,
         value: summary.upcomingCount,
         subtitle:
-          summary.pendingSegments > 0
-            ? `Tahmini ${summary.pendingSegments} SMS parçası`
+          summary.upcomingCount > 0
+            ? `Tahmini ${summary.upcomingSegments} SMS parçası`
             : 'Sırada bekleyen randevu yok',
         testId: 'sms-metric-upcoming',
       },
       {
         id: 'dispatched',
-        label: 'Gönderilen SMS',
+        label: 'Gönderilen Kayıt',
         value: summary.dispatchedCount,
         subtitle:
           summary.dispatchedSegments > 0
-            ? `${summary.dispatchedSegments} parça SMS iletildi`
-            : 'Henüz gönderim yapılmadı',
+            ? `${summary.dispatchedSegments} parça SMS işaretlendi`
+            : 'Henüz gönderim işaretlenmedi',
         accent: summary.dispatchedCount > 0 ? 'emerald' : 'default',
         testId: 'sms-metric-dispatched',
       },
@@ -310,7 +311,7 @@ export default function SmsReminderQueueTab({
     count: number;
   }> = [
     { id: 'all', label: 'Tümü', count: summary.total },
-    { id: 'due_now', label: '24s Hazır', count: summary.dueNowCount },
+    { id: 'due_now', label: `${summary.windowHours}s Hazır`, count: summary.dueNowCount },
     { id: 'upcoming', label: 'Planlandı', count: summary.upcomingCount },
     { id: 'dispatched', label: 'Gönderildi', count: summary.dispatchedCount },
     { id: 'skipped', label: 'Atlandı', count: summary.skippedCount },
@@ -329,7 +330,7 @@ export default function SmsReminderQueueTab({
         <div className="space-y-1">
           <div className="flex items-center gap-2 flex-wrap">
             <h1 className="text-lg font-bold tracking-tight text-[#0F172A] dark:text-slate-50 font-display">
-              24 Saatlik SMS Hatırlatma Kuyruğu
+              {summary.windowHours} Saatlik SMS Hatırlatma Kuyruğu
             </h1>
             <span
               title="Telefonla Gönder gerçek SMS uygulamanızı hazır metinle açar; panel içi toplu gönderim simülasyon kaydı oluşturur."
@@ -345,7 +346,7 @@ export default function SmsReminderQueueTab({
             <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">
               ·
             </span>
-            <span>Randevudan 24 saat önce hatırlatma</span>
+            <span>Randevudan {summary.windowHours} saat önce hatırlatma</span>
             <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">
               ·
             </span>
@@ -354,10 +355,12 @@ export default function SmsReminderQueueTab({
                 'font-medium',
                 summary.auto24hEnabled
                   ? 'text-emerald-700 dark:text-emerald-400'
-                  : 'text-slate-500 dark:text-slate-400'
+                  : 'text-amber-700 dark:text-amber-400'
               )}
             >
-              {summary.auto24hEnabled ? 'Otomasyon açık' : 'Duraklatıldı'}
+              {summary.auto24hEnabled
+                ? 'Otomasyon açık'
+                : 'Otomasyon duraklatıldı (e-posta hatırlatma pasif)'}
             </span>
           </p>
         </div>
@@ -365,7 +368,7 @@ export default function SmsReminderQueueTab({
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <div className="inline-flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800">
             <span className="text-xs font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap">
-              24s Otomatik SMS
+              {summary.windowHours}s Otomatik Hatırlatma
             </span>
             <Switch
               size="sm"
@@ -597,15 +600,35 @@ export default function SmsReminderQueueTab({
                             className="w-3.5 h-3.5 shrink-0"
                             aria-hidden="true"
                           />
-                          {meta.label}
+                          {item.stage === 'due_now'
+                            ? `${summary.windowHours}s Hazır`
+                            : meta.label}
                         </span>
 
                         {item.stage === 'dispatched' ? (
-                          <span className="text-[11px] text-slate-400 dark:text-slate-500 tabular-nums whitespace-nowrap">
-                            {item.persisted?.dispatchedAt
-                              ? formatTimeTR(item.persisted.dispatchedAt)
-                              : 'İletildi'}
-                          </span>
+                          <div className="inline-flex items-center gap-2">
+                            <span className="text-[11px] text-slate-400 dark:text-slate-500 tabular-nums whitespace-nowrap">
+                              {item.persisted?.dispatchedAt
+                                ? formatTimeTR(item.persisted.dispatchedAt)
+                                : 'İşaretli'}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              title="Gönderildi işaretini geri al ve tekrar kuyruğa ekle"
+                              onClick={() =>
+                                void onUpdateSmsStatus(
+                                  item,
+                                  'queued',
+                                  effectiveBody
+                                )
+                              }
+                              className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-slate-100 whitespace-nowrap cursor-pointer disabled:opacity-50"
+                            >
+                              <Undo2 className="w-3 h-3" aria-hidden="true" />
+                              Geri Al
+                            </button>
+                          </div>
                         ) : (
                           <div className="inline-flex items-center gap-2">
                             {item.stage === 'skipped' ? (
@@ -643,11 +666,12 @@ export default function SmsReminderQueueTab({
                                 <button
                                   type="button"
                                   disabled={busy}
+                                  title="Panel içi takip için gönderildi olarak işaretler; gerçek gönderim için sağdaki SMS/WhatsApp butonlarını kullanın"
                                   onClick={() => void handleDispatchSingle(item)}
                                   className="px-2.5 py-1 rounded-lg bg-[#0F172A] hover:bg-slate-800 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap transition-colors cursor-pointer disabled:opacity-50"
                                 >
-                                  <Send className="w-3 h-3" aria-hidden="true" />
-                                  Gönder
+                                  <Check className="w-3 h-3" aria-hidden="true" />
+                                  İşaretle
                                 </button>
                               </>
                             )}
@@ -696,7 +720,7 @@ export default function SmsReminderQueueTab({
                     </p>
                   </div>
                   <span className="text-[11px] font-mono text-slate-300 tabular-nums shrink-0">
-                    SMS · 24s
+                    SMS · {summary.windowHours}s
                   </span>
                 </div>
 
@@ -704,8 +728,8 @@ export default function SmsReminderQueueTab({
                   <p className="text-[11px] text-slate-300 text-center tabular-nums">
                     {selectedItem.stage === 'dispatched' &&
                     selectedItem.persisted?.dispatchedAt
-                      ? `Gönderildi · ${formatTimeTR(selectedItem.persisted.dispatchedAt)}`
-                      : `Planlanan gönderim · ${formatDateTR(selectedItem.booking.date)} randevusundan 24 sa önce`}
+                      ? `Gönderildi İşaretli · ${formatTimeTR(selectedItem.persisted.dispatchedAt)}`
+                      : `Planlanan hatırlatma · ${formatDateTR(selectedItem.booking.date)} randevusundan ${summary.windowHours} sa önce`}
                   </p>
                   <div
                     data-testid="sms-preview-bubble"
@@ -717,7 +741,7 @@ export default function SmsReminderQueueTab({
                     <div className="flex items-center justify-end gap-1.5 text-[11px] text-emerald-400 tabular-nums">
                       <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>
-                        Danışana iletildi ·{' '}
+                        Gönderildi işaretli ·{' '}
                         {selectedItem.persisted?.receiptId || 'Yerel Kayıt'}
                       </span>
                     </div>
@@ -726,15 +750,15 @@ export default function SmsReminderQueueTab({
               </div>
 
               <div className="p-4 sm:p-5 space-y-4">
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <label
                       htmlFor="sms-preview-editor"
                       className="text-xs font-semibold text-slate-700 dark:text-slate-300"
                     >
                       {selectedItem.stage === 'dispatched'
-                        ? 'Gönderilen SMS Metni (Salt Okunur)'
-                        : 'Gönderim Öncesi SMS Metni'}
+                        ? 'Kaydedilen Hatırlatma Metni (Salt Okunur)'
+                        : 'Gönderim Öncesi Hatırlatma Metni'}
                     </label>
                     {isCustomized && (
                       <button
@@ -754,6 +778,41 @@ export default function SmsReminderQueueTab({
                       </button>
                     )}
                   </div>
+
+                  {selectedItem.stage !== 'dispatched' && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10.5px] font-medium text-slate-400 dark:text-slate-500 mr-0.5">
+                        Şablon yükle:
+                      </span>
+                      {(
+                        [
+                          { id: 'reminder_24h', label: `${summary.windowHours}s Hatırlatma` },
+                          { id: 'reminder_2h', label: 'Aynı Gün' },
+                          { id: 'confirmation', label: 'Onay Mesajı' },
+                        ] as const
+                      ).map((preset) => (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => {
+                            const nextBody = buildSmsMessageForTrigger(
+                              selectedItem.booking,
+                              config,
+                              preset.id
+                            );
+                            setCustomDrafts((prev) => ({
+                              ...prev,
+                              [selectedItem.reminderId]: nextBody,
+                            }));
+                            setDispatchError(null);
+                          }}
+                          className="px-2 py-0.5 rounded-md border border-slate-200/90 dark:border-slate-700/80 bg-slate-50 dark:bg-slate-900 hover:border-emerald-400 dark:hover:border-emerald-500/50 text-[10.5px] font-medium text-slate-600 dark:text-slate-300 hover:text-emerald-700 dark:hover:text-emerald-300 transition-colors cursor-pointer"
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
 
                   <textarea
                     id="sms-preview-editor"
@@ -795,14 +854,14 @@ export default function SmsReminderQueueTab({
                   )}
                 </div>
 
-                <div className="grid grid-cols-1 min-[380px]:grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 pt-1">
+                <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2 pt-1">
                   <a
                     href={buildNativeSmsUri(
                       activeMessageBody,
                       selectedItem.booking.localClientPhone
                     )}
                     title="Telefonunuzun gerçek SMS uygulamasını bu hazır metinle açar"
-                    className="sm:flex-1 sm:min-w-[140px] h-10 px-3 sm:px-3.5 rounded-xl bg-[#0F172A] hover:bg-slate-800 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-sm transition-colors shrink-0 whitespace-nowrap"
+                    className="h-10 px-3 sm:px-3.5 rounded-xl bg-[#0F172A] hover:bg-slate-800 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-sm transition-colors whitespace-nowrap"
                   >
                     Gerçek SMS Aç
                     <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -823,10 +882,22 @@ export default function SmsReminderQueueTab({
                   </a>
 
                   {selectedItem.stage === 'dispatched' ? (
-                    <div className="h-10 px-3 sm:px-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 tabular-nums whitespace-nowrap">
-                      <CheckCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
-                      İletildi İşaretli
-                    </div>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      title="Gönderildi işaretini geri alıp tekrar düzenlenebilir kuyruğa al"
+                      onClick={() =>
+                        void onUpdateSmsStatus(
+                          selectedItem,
+                          'queued',
+                          activeMessageBody
+                        )
+                      }
+                      className="h-10 px-3 sm:px-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 border border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 tabular-nums whitespace-nowrap transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <Undo2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      İşareti Geri Al
+                    </button>
                   ) : (
                     <button
                       type="button"
@@ -871,6 +942,14 @@ export default function SmsReminderQueueTab({
                     )}
                   </button>
                 </div>
+
+                {!selectedItem.booking.localClientPhone && (
+                  <p className="text-[11px] text-amber-800 dark:text-amber-300 bg-amber-50/80 dark:bg-amber-500/10 border border-amber-200/70 dark:border-amber-500/25 rounded-lg px-3 py-2 leading-relaxed">
+                    Bu test kaydında gerçek telefon numarası kayıtlı değil; SMS veya
+                    WhatsApp açıldığında alıcıyı listeden seçebilirsiniz. 7/24 linkten
+                    veya Yeni Randevu formundan alınan kayıtlarda numara otomatik dolar.
+                  </p>
+                )}
 
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
                   <strong className="font-semibold text-slate-700 dark:text-slate-300">

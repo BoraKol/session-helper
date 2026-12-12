@@ -18,7 +18,7 @@ import {
   renderReminderPreview,
   sanitizeReminderTemplates,
 } from './reminder-service';
-import { toLocalDateISO } from './scheduling-service';
+import { getAvailableSlots, toLocalDateISO } from './scheduling-service';
 
 export const SMS_BODY_MIN_LENGTH = 10;
 export const SMS_BODY_MAX_LENGTH = 480;
@@ -139,7 +139,7 @@ function formatSmsDateLabel(dateStr: string): string {
   });
 }
 
-export function buildSms24hMessage(
+export function buildSmsMessageForTrigger(
   booking: Pick<
     BookingRecord,
     'serviceName' | 'date' | 'startTime' | 'mode' | 'meetingLink'
@@ -147,7 +147,8 @@ export function buildSms24hMessage(
   config: Pick<
     BusinessConfig,
     'sector' | 'businessName' | 'practitionerName' | 'reminderTemplates'
-  >
+  >,
+  trigger: 'reminder_24h' | 'reminder_2h' | 'confirmation' = 'reminder_24h'
 ): string {
   const defaults = getDefaultReminderTemplates({
     sector: config.sector,
@@ -155,10 +156,12 @@ export function buildSms24hMessage(
     practitionerName: config.practitionerName,
   });
   const templates = sanitizeReminderTemplates(config.reminderTemplates, defaults);
-  const tpl24h =
-    templates.find((t) => t.trigger === 'reminder_24h') ?? defaults[0];
+  const selectedTpl =
+    templates.find((t) => t.trigger === trigger) ??
+    defaults.find((t) => t.trigger === trigger) ??
+    defaults[0];
 
-  const rendered = renderReminderPreview(tpl24h.body, {
+  const rendered = renderReminderPreview(selectedTpl.body, {
     businessName: config.businessName,
     practitionerName: config.practitionerName,
     serviceName: booking.serviceName,
@@ -178,6 +181,19 @@ export function buildSms24hMessage(
     return smsFormatted;
   }
   return `${smsFormatted.slice(0, SMS_BODY_MAX_LENGTH - 1).trimEnd()}…`;
+}
+
+export function buildSms24hMessage(
+  booking: Pick<
+    BookingRecord,
+    'serviceName' | 'date' | 'startTime' | 'mode' | 'meetingLink'
+  >,
+  config: Pick<
+    BusinessConfig,
+    'sector' | 'businessName' | 'practitionerName' | 'reminderTemplates'
+  >
+): string {
+  return buildSmsMessageForTrigger(booking, config, 'reminder_24h');
 }
 
 export function formatCountdownTR(hoursUntil: number): string {
@@ -217,7 +233,14 @@ export function buildSmsReminderQueue(params: {
   const templates = sanitizeReminderTemplates(config.reminderTemplates, defaults);
   const tpl24h =
     templates.find((t) => t.trigger === 'reminder_24h') ?? defaults[0];
+  const tpl2h = templates.find((t) => t.trigger === 'reminder_2h');
   const auto24hEnabled = Boolean(tpl24h?.enabled);
+  const windowHours = Math.min(
+    72,
+    Math.max(1, tpl24h?.timingHours || SMS_WINDOW_HOURS)
+  );
+  const sameDayHours =
+    tpl2h?.enabled && tpl2h.timingHours > 0 ? tpl2h.timingHours : 0;
 
   const sessionById = new Map(sessions.map((s) => [s.sessionId, s]));
   const sessionByHash = new Map(sessions.map((s) => [s.hashedPhone, s]));
@@ -243,10 +266,17 @@ export function buildSmsReminderQueue(params: {
     }
 
     const scheduledForDate = new Date(
-      appointmentMs - SMS_WINDOW_HOURS * 60 * 60 * 1000
+      appointmentMs - windowHours * 60 * 60 * 1000
     );
     const within24hWindow =
-      hoursUntilAppointment > 0 && hoursUntilAppointment <= SMS_WINDOW_HOURS;
+      hoursUntilAppointment > 0 && hoursUntilAppointment <= windowHours;
+    const activeTrigger: 'reminder_24h' | 'reminder_2h' =
+      sameDayHours > 0 &&
+      hoursUntilAppointment > 0 &&
+      hoursUntilAppointment <= sameDayHours &&
+      sameDayHours < windowHours
+        ? 'reminder_2h'
+        : 'reminder_24h';
 
     const matchedSession =
       sessionById.get(booking.sessionId) ??
@@ -260,7 +290,11 @@ export function buildSmsReminderQueue(params: {
       (bookingMaskedPhone && bookingMaskedPhone !== '***' ? bookingMaskedPhone : '') ||
       '+90 5** *** ** **';
 
-    const defaultMessageBody = buildSms24hMessage(booking, config);
+    const defaultMessageBody = buildSmsMessageForTrigger(
+      booking,
+      config,
+      activeTrigger
+    );
     const messageBody = persisted?.messageBody || defaultMessageBody;
     const metrics = calculateSmsMetrics(messageBody);
 
@@ -285,6 +319,7 @@ export function buildSmsReminderQueue(params: {
       scheduledForISO: scheduledForDate.toISOString(),
       hoursUntilAppointment,
       within24hWindow,
+      templateTrigger: activeTrigger,
       stage,
       messageBody,
       defaultMessageBody,
@@ -305,18 +340,19 @@ export function buildSmsReminderQueue(params: {
   let dispatchedCount = 0;
   let skippedCount = 0;
   let failedCount = 0;
-  let pendingSegments = 0;
+  let dueSegments = 0;
+  let upcomingSegments = 0;
   let dispatchedSegments = 0;
 
   for (const item of items) {
     switch (item.stage) {
       case 'due_now':
         dueNowCount += 1;
-        pendingSegments += item.metrics.segmentCount;
+        dueSegments += item.metrics.segmentCount;
         break;
       case 'upcoming':
         upcomingCount += 1;
-        pendingSegments += item.metrics.segmentCount;
+        upcomingSegments += item.metrics.segmentCount;
         break;
       case 'dispatched':
         dispatchedCount += 1;
@@ -338,7 +374,10 @@ export function buildSmsReminderQueue(params: {
     dispatchedCount,
     skippedCount,
     failedCount,
-    pendingSegments,
+    windowHours,
+    dueSegments,
+    upcomingSegments,
+    pendingSegments: dueSegments + upcomingSegments,
     dispatchedSegments,
     auto24hEnabled,
   };
@@ -350,6 +389,65 @@ function toLocalTimeStr(date: Date): string {
   const h = String(date.getHours()).padStart(2, '0');
   const m = String(date.getMinutes()).padStart(2, '0');
   return `${h}:${m}`;
+}
+
+function pickWorkingSampleSlot(params: {
+  config: BusinessConfig;
+  durationMinutes: number;
+  now: Date;
+  minHours: number;
+  maxHours: number;
+  existing: BookingRecord[];
+}): { date: string; startTime: string; endTime: string } {
+  const { config, durationMinutes, now, minHours, maxHours, existing } = params;
+  const nowMs = now.getTime();
+  let fallback: { date: string; startTime: string; endTime: string } | null = null;
+
+  for (let dayOffset = 0; dayOffset <= 10; dayOffset++) {
+    const dt = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() + dayOffset
+    );
+    const dateISO = toLocalDateISO(dt);
+    const slots = getAvailableSlots({
+      config,
+      date: dateISO,
+      durationMinutes,
+      existingBookings: existing,
+    });
+
+    for (const slot of slots) {
+      const slotDate = parseAppointmentDateTime(dateISO, slot.startTime);
+      const hoursUntil = (slotDate.getTime() - nowMs) / (1000 * 60 * 60);
+      if (hoursUntil < 1) continue;
+      if (!fallback && hoursUntil >= minHours) {
+        fallback = { date: dateISO, startTime: slot.startTime, endTime: slot.endTime };
+      }
+      if (hoursUntil >= minHours && hoursUntil <= maxHours) {
+        return { date: dateISO, startTime: slot.startTime, endTime: slot.endTime };
+      }
+    }
+  }
+
+  if (fallback) return fallback;
+
+  // Absolute fallback inside clinic workStart if all 10 days are somehow unavailable
+  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  const [sh, sm] = (config.workStart || '10:00').split(':').map(Number);
+  const start = new Date(
+    tomorrow.getFullYear(),
+    tomorrow.getMonth(),
+    tomorrow.getDate(),
+    Number.isFinite(sh) ? sh : 10,
+    Number.isFinite(sm) ? sm : 0
+  );
+  const end = new Date(start.getTime() + durationMinutes * 60 * 1000);
+  return {
+    date: toLocalDateISO(start),
+    startTime: toLocalTimeStr(start),
+    endTime: toLocalTimeStr(end),
+  };
 }
 
 export function buildSample24hBookings(
@@ -371,24 +469,6 @@ export function buildSample24hBookings(
     mode: 'Online' as const,
   };
   const secondService = config.services[1] ?? firstService;
-
-  const slot1Start = new Date(now.getTime() + 16 * 60 * 60 * 1000);
-  slot1Start.setMinutes(0, 0, 0);
-  const slot1End = new Date(
-    slot1Start.getTime() + firstService.durationMinutes * 60 * 1000
-  );
-
-  const slot2Start = new Date(now.getTime() + 21 * 60 * 60 * 1000);
-  slot2Start.setMinutes(30, 0, 0);
-  const slot2End = new Date(
-    slot2Start.getTime() + secondService.durationMinutes * 60 * 1000
-  );
-
-  const slot3Start = new Date(now.getTime() + 44 * 60 * 60 * 1000);
-  slot3Start.setMinutes(0, 0, 0);
-  const slot3End = new Date(
-    slot3Start.getTime() + firstService.durationMinutes * 60 * 1000
-  );
 
   const mode1: 'Online' | 'Yüz Yüze' =
     firstService.mode === 'Yüz Yüze' ? 'Yüz Yüze' : 'Online';
@@ -417,75 +497,100 @@ export function buildSample24hBookings(
   ];
 
   const suffix = now.getTime().toString(36).slice(-4);
+  const bookings: BookingRecord[] = [];
 
-  const bookings: BookingRecord[] = [
-    {
-      id: `bk-sms-1-${suffix}`,
-      bookingCode: 'RNV-4821',
-      clinicId: config.id,
-      sessionId: sessions[0].sessionId,
-      hashedPhone: sessions[0].hashedPhone,
-      localClientName: sessions[0].localClientName,
-      serviceId: firstService.id,
-      serviceName: firstService.name,
-      mode: mode1,
-      date: toLocalDateISO(slot1Start),
-      startTime: toLocalTimeStr(slot1Start),
-      endTime: toLocalTimeStr(slot1End),
-      durationMinutes: firstService.durationMinutes,
-      status: 'Onaylandı',
-      zeroPiiCalendarTitle: `${firstService.name} (${mode1}) · İsim Gizli`,
-      calendarProvider: 'Yerel Takvim (.ics)',
-      meetingLink:
-        mode1 === 'Online' ? 'https://meet.google.com/new' : undefined,
-      intakeAnswers: {},
-      createdAt: new Date(now.getTime() - 2 * 60 * 60 * 1000).toISOString(),
-    },
-    {
-      id: `bk-sms-2-${suffix}`,
-      bookingCode: 'RNV-5190',
-      clinicId: config.id,
-      sessionId: sessions[1].sessionId,
-      hashedPhone: sessions[1].hashedPhone,
-      localClientName: sessions[1].localClientName,
-      serviceId: secondService.id,
-      serviceName: secondService.name,
-      mode: mode2,
-      date: toLocalDateISO(slot2Start),
-      startTime: toLocalTimeStr(slot2Start),
-      endTime: toLocalTimeStr(slot2End),
-      durationMinutes: secondService.durationMinutes,
-      status: 'Onaylandı',
-      zeroPiiCalendarTitle: `${secondService.name} (${mode2}) · İsim Gizli`,
-      calendarProvider: 'Yerel Takvim (.ics)',
-      meetingLink:
-        mode2 === 'Online' ? 'https://meet.google.com/new' : undefined,
-      intakeAnswers: {},
-      createdAt: new Date(now.getTime() - 4 * 60 * 60 * 1000).toISOString(),
-    },
-    {
-      id: `bk-sms-3-${suffix}`,
-      bookingCode: 'RNV-6034',
-      clinicId: config.id,
-      sessionId: sessions[2].sessionId,
-      hashedPhone: sessions[2].hashedPhone,
-      localClientName: sessions[2].localClientName,
-      serviceId: firstService.id,
-      serviceName: firstService.name,
-      mode: mode1,
-      date: toLocalDateISO(slot3Start),
-      startTime: toLocalTimeStr(slot3Start),
-      endTime: toLocalTimeStr(slot3End),
-      durationMinutes: firstService.durationMinutes,
-      status: 'Onaylandı',
-      zeroPiiCalendarTitle: `${firstService.name} (${mode1}) · İsim Gizli`,
-      calendarProvider: 'Yerel Takvim (.ics)',
-      meetingLink:
-        mode1 === 'Online' ? 'https://meet.google.com/new' : undefined,
-      intakeAnswers: {},
-      createdAt: new Date(now.getTime() - 6 * 60 * 60 * 1000).toISOString(),
-    },
-  ];
+  const slot1 = pickWorkingSampleSlot({
+    config,
+    durationMinutes: firstService.durationMinutes,
+    now,
+    minHours: 2,
+    maxHours: 20,
+    existing: bookings,
+  });
+  bookings.push({
+    id: `bk-sms-1-${suffix}`,
+    bookingCode: 'RNV-4821',
+    clinicId: config.id,
+    sessionId: sessions[0].sessionId,
+    hashedPhone: sessions[0].hashedPhone,
+    localClientName: sessions[0].localClientName,
+    serviceId: firstService.id,
+    serviceName: firstService.name,
+    mode: mode1,
+    date: slot1.date,
+    startTime: slot1.startTime,
+    endTime: slot1.endTime,
+    durationMinutes: firstService.durationMinutes,
+    status: 'Onaylandı',
+    zeroPiiCalendarTitle: `${firstService.name} (${mode1}) · İsim Gizli`,
+    calendarProvider: 'Yerel Takvim (.ics)',
+    meetingLink:
+      mode1 === 'Online' ? 'https://meet.google.com/new' : undefined,
+    intakeAnswers: {},
+    createdAt: new Date(now.getTime() - 2 * 60 * 60 * 1000).toISOString(),
+  });
+
+  const slot2 = pickWorkingSampleSlot({
+    config,
+    durationMinutes: secondService.durationMinutes,
+    now,
+    minHours: 4,
+    maxHours: 23,
+    existing: bookings,
+  });
+  bookings.push({
+    id: `bk-sms-2-${suffix}`,
+    bookingCode: 'RNV-5190',
+    clinicId: config.id,
+    sessionId: sessions[1].sessionId,
+    hashedPhone: sessions[1].hashedPhone,
+    localClientName: sessions[1].localClientName,
+    serviceId: secondService.id,
+    serviceName: secondService.name,
+    mode: mode2,
+    date: slot2.date,
+    startTime: slot2.startTime,
+    endTime: slot2.endTime,
+    durationMinutes: secondService.durationMinutes,
+    status: 'Onaylandı',
+    zeroPiiCalendarTitle: `${secondService.name} (${mode2}) · İsim Gizli`,
+    calendarProvider: 'Yerel Takvim (.ics)',
+    meetingLink:
+      mode2 === 'Online' ? 'https://meet.google.com/new' : undefined,
+    intakeAnswers: {},
+    createdAt: new Date(now.getTime() - 4 * 60 * 60 * 1000).toISOString(),
+  });
+
+  const slot3 = pickWorkingSampleSlot({
+    config,
+    durationMinutes: firstService.durationMinutes,
+    now,
+    minHours: 26,
+    maxHours: 120,
+    existing: bookings,
+  });
+  bookings.push({
+    id: `bk-sms-3-${suffix}`,
+    bookingCode: 'RNV-6034',
+    clinicId: config.id,
+    sessionId: sessions[2].sessionId,
+    hashedPhone: sessions[2].hashedPhone,
+    localClientName: sessions[2].localClientName,
+    serviceId: firstService.id,
+    serviceName: firstService.name,
+    mode: mode1,
+    date: slot3.date,
+    startTime: slot3.startTime,
+    endTime: slot3.endTime,
+    durationMinutes: firstService.durationMinutes,
+    status: 'Onaylandı',
+    zeroPiiCalendarTitle: `${firstService.name} (${mode1}) · İsim Gizli`,
+    calendarProvider: 'Yerel Takvim (.ics)',
+    meetingLink:
+      mode1 === 'Online' ? 'https://meet.google.com/new' : undefined,
+    intakeAnswers: {},
+    createdAt: new Date(now.getTime() - 6 * 60 * 60 * 1000).toISOString(),
+  });
 
   return { bookings, sessions };
 }

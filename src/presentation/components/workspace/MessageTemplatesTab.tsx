@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowRight,
   BellRing,
   Check,
   CheckCheck,
   CheckCircle2,
   Clock,
   Copy,
+  ExternalLink,
   PhoneMissed,
   Plus,
   RotateCcw,
@@ -18,11 +20,15 @@ import type {
   ReminderTriggerType,
 } from '@/domain/entities';
 import {
+  buildWhatsAppReminderUrl,
+  calculateSmsMetrics,
   getDefaultReminderTemplates,
+  getTomorrowDateISO,
   REMINDER_BODY_MAX_LENGTH,
   REMINDER_TIMING_OPTIONS,
   renderReminderPreview,
   sanitizeReminderTemplates,
+  SMS_BODY_MAX_LENGTH,
   TEMPLATE_VARIABLES,
   TRIGGER_META,
   validateReminderTemplate,
@@ -36,8 +42,44 @@ interface MessageTemplatesTabProps {
   config: BusinessConfig;
   busy: boolean;
   onSaveConfig: (nextConfig: BusinessConfig) => Promise<void>;
+  onOpenSmsQueue?: () => void;
+  onOpenSimulator?: () => void;
   onNotify?: (message: string) => void;
 }
+
+const TEMPLATE_USAGE_INFO: Record<
+  ReminderTriggerType,
+  {
+    whereUsed: string;
+    actionLabel?: string;
+    actionTarget?: 'sms' | 'simulator';
+  }
+> = {
+  reminder_24h: {
+    whereUsed:
+      'SMS Kuyruğu zaman penceresini, hazır metinleri ve 24s otomatik e-posta hatırlatma durumunu yönetir.',
+    actionLabel: 'SMS Kuyruğunda Gör',
+    actionTarget: 'sms',
+  },
+  reminder_2h: {
+    whereUsed:
+      'Seansa kısa süre kaldığında SMS Kuyruğu içinde otomatik seçilir veya tek tıkla yüklenir.',
+    actionLabel: 'SMS Kuyruğunda Gör',
+    actionTarget: 'sms',
+  },
+  confirmation: {
+    whereUsed:
+      'Randevu Akışı sohbetinde yeni randevu onaylandığında ve SMS Kuyruğu şablon seçiminde kullanılır.',
+    actionLabel: 'Randevu Akışında Dene',
+    actionTarget: 'simulator',
+  },
+  missed_call: {
+    whereUsed:
+      'Randevu Akışı içindeki "Cevapsız Çağrı" senaryosunda ve tek tıkla WhatsApp paylaşımında kullanılır.',
+    actionLabel: 'Cevapsız Çağrıyı Dene',
+    actionTarget: 'simulator',
+  },
+};
 
 function getTriggerIcon(trigger: ReminderTriggerType) {
   switch (trigger) {
@@ -73,6 +115,8 @@ export default function MessageTemplatesTab({
   config,
   busy,
   onSaveConfig,
+  onOpenSmsQueue,
+  onOpenSimulator,
   onNotify,
 }: MessageTemplatesTabProps) {
   const sectorDefaults = useMemo(
@@ -139,13 +183,24 @@ export default function MessageTemplatesTab({
 
   const sampleServiceName = config.services[0]?.name || 'Online Ön Görüşme';
 
+  const tomorrowDateLabel = useMemo(() => {
+    const iso = getTomorrowDateISO();
+    const [y, m, d] = iso.split('-').map(Number);
+    const dt = new Date(y || 2026, (m || 1) - 1, d || 1, 12, 0, 0);
+    return dt.toLocaleDateString('tr-TR', {
+      day: '2-digit',
+      month: 'long',
+      weekday: 'long',
+    });
+  }, []);
+
   const renderedPreview = useMemo(() => {
     if (!selectedTemplate) return '';
     return renderReminderPreview(selectedTemplate.body, {
       businessName: config.businessName,
       practitionerName: config.practitionerName,
       serviceName: sampleServiceName,
-      dateLabel: '16 Aralık Çarşamba',
+      dateLabel: tomorrowDateLabel,
       timeLabel: '18:15',
       mode: previewMode,
       meetingLink: 'https://meet.google.com/ornek-gorusme',
@@ -155,8 +210,14 @@ export default function MessageTemplatesTab({
     config.businessName,
     config.practitionerName,
     sampleServiceName,
+    tomorrowDateLabel,
     previewMode,
   ]);
+
+  const previewSmsMetrics = useMemo(
+    () => calculateSmsMetrics(renderedPreview),
+    [renderedPreview]
+  );
 
   function updateSelected(patch: Partial<ReminderTemplate>) {
     if (!selectedTemplate) return;
@@ -405,12 +466,15 @@ export default function MessageTemplatesTab({
           </div>
 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/80 dark:bg-slate-900/80 border border-slate-200/70 dark:border-slate-800 rounded-xl px-4 py-3">
-            <div className="space-y-0.5">
+            <div className="space-y-0.5 min-w-0">
               <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                Gönderim Zamanlaması
+                Gönderim Zamanlaması ve Kullanım Yeri
               </div>
               <p className="text-[11px] text-slate-600 dark:text-slate-400">
                 {triggerMeta.scheduleSummary(selectedTemplate.timingHours)}
+              </p>
+              <p className="text-[11px] text-emerald-700 dark:text-emerald-400 pt-0.5 leading-snug">
+                {TEMPLATE_USAGE_INFO[selectedTemplate.trigger].whereUsed}
               </p>
             </div>
 
@@ -466,40 +530,53 @@ export default function MessageTemplatesTab({
           </div>
 
           <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <label
                 htmlFor="reminder-template-body"
                 className="text-xs font-semibold text-slate-700 dark:text-slate-300"
               >
-                WhatsApp Mesaj Metni
+                WhatsApp / SMS Mesaj Metni
               </label>
               <span
                 className={cn(
                   'text-[11px] font-medium tabular-nums',
-                  selectedTemplate.body.length > REMINDER_BODY_MAX_LENGTH - 40
+                  selectedTemplate.body.length > SMS_BODY_MAX_LENGTH &&
+                    (selectedTemplate.trigger === 'reminder_24h' ||
+                      selectedTemplate.trigger === 'reminder_2h')
                     ? 'text-amber-700 dark:text-amber-400'
                     : 'text-slate-500 dark:text-slate-400'
                 )}
               >
-                {selectedTemplate.body.length} / {REMINDER_BODY_MAX_LENGTH}
+                {selectedTemplate.body.length} / {REMINDER_BODY_MAX_LENGTH} ·{' '}
+                {previewSmsMetrics.segmentCount} SMS
               </span>
             </div>
 
             <textarea
               ref={textareaRef}
               id="reminder-template-body"
-              rows={7}
+              rows={8}
               maxLength={REMINDER_BODY_MAX_LENGTH}
               value={selectedTemplate.body}
               onChange={(e) => updateSelected({ body: e.target.value })}
               className={cn(
-                'w-full p-3.5 rounded-xl border text-sm leading-relaxed text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 bg-slate-50/50 dark:bg-slate-900/90 focus:bg-white dark:focus:bg-slate-900 transition-colors resize-y',
+                'w-full p-3.5 rounded-xl border text-sm leading-relaxed text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 bg-slate-50/50 dark:bg-slate-900/90 focus:bg-white dark:focus:bg-slate-900 transition-colors resize-y slim-scroll',
                 selectedValidation.valid
                   ? 'border-slate-200 dark:border-slate-700/80 focus:border-emerald-500'
                   : 'border-rose-300 dark:border-rose-500/50 bg-rose-50/40 dark:bg-rose-500/10 focus:border-rose-500'
               )}
               placeholder="Danışanınıza gönderilecek hatırlatma mesajını yazın..."
             />
+
+            {selectedValidation.valid &&
+              selectedTemplate.body.length > SMS_BODY_MAX_LENGTH &&
+              (selectedTemplate.trigger === 'reminder_24h' ||
+                selectedTemplate.trigger === 'reminder_2h') && (
+                <p className="text-[11px] text-amber-700 dark:text-amber-400">
+                  Not: SMS kuyruğunda metinler en fazla {SMS_BODY_MAX_LENGTH} karaktere
+                  sığdırılır; WhatsApp paylaşımında tamamı gönderilir.
+                </p>
+              )}
 
             {!selectedValidation.valid && selectedValidation.error && (
               <AlertBanner message={selectedValidation.error} tone="error" />
@@ -617,35 +694,69 @@ export default function MessageTemplatesTab({
             </div>
           </div>
 
-          <div className="bg-[#111B21] border-t border-white/10 px-4 py-3 flex items-center justify-between gap-3">
-            <div className="text-[11px] text-[#8696A0] truncate">
+          <div className="bg-[#111B21] border-t border-white/10 px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="text-[11px] text-[#8696A0] truncate min-w-0">
               Örnek: {sampleServiceName} · 18:15
             </div>
-            <button
-              type="button"
-              onClick={() =>
-                void copy('tpl-preview', renderedPreview, 'Önizleme metni')
-              }
-              className="px-3 py-1.5 rounded-lg bg-[#202C33] hover:bg-[#2a3942] text-[#E9EDEF] text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
-            >
-              {copiedId === 'tpl-preview' ? (
-                <>
-                  <Check
-                    className="w-3.5 h-3.5 text-emerald-400"
-                    aria-hidden="true"
-                  />
-                  Kopyalandı
-                </>
-              ) : (
-                <>
-                  <Copy
-                    className="w-3.5 h-3.5 text-[#8696A0]"
-                    aria-hidden="true"
-                  />
-                  Metni Kopyala
-                </>
-              )}
-            </button>
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              {TEMPLATE_USAGE_INFO[selectedTemplate.trigger].actionTarget === 'sms' &&
+                onOpenSmsQueue && (
+                  <button
+                    type="button"
+                    onClick={onOpenSmsQueue}
+                    className="px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-emerald-400 text-[11px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    {TEMPLATE_USAGE_INFO[selectedTemplate.trigger].actionLabel}
+                    <ArrowRight className="w-3 h-3" aria-hidden="true" />
+                  </button>
+                )}
+              {TEMPLATE_USAGE_INFO[selectedTemplate.trigger].actionTarget ===
+                'simulator' &&
+                onOpenSimulator && (
+                  <button
+                    type="button"
+                    onClick={onOpenSimulator}
+                    className="px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-emerald-400 text-[11px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    {TEMPLATE_USAGE_INFO[selectedTemplate.trigger].actionLabel}
+                    <ArrowRight className="w-3 h-3" aria-hidden="true" />
+                  </button>
+                )}
+              <a
+                href={buildWhatsAppReminderUrl('', renderedPreview)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-2.5 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/30 text-emerald-300 text-[11px] font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap"
+              >
+                WhatsApp’ta Aç
+                <ExternalLink className="w-3 h-3" aria-hidden="true" />
+              </a>
+              <button
+                type="button"
+                onClick={() =>
+                  void copy('tpl-preview', renderedPreview, 'Önizleme metni')
+                }
+                className="px-2.5 py-1.5 rounded-lg bg-[#202C33] hover:bg-[#2a3942] text-[#E9EDEF] text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+              >
+                {copiedId === 'tpl-preview' ? (
+                  <>
+                    <Check
+                      className="w-3.5 h-3.5 text-emerald-400"
+                      aria-hidden="true"
+                    />
+                    Kopyalandı
+                  </>
+                ) : (
+                  <>
+                    <Copy
+                      className="w-3.5 h-3.5 text-[#8696A0]"
+                      aria-hidden="true"
+                    />
+                    Kopyala
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </aside>
       </div>

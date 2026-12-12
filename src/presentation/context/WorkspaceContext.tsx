@@ -576,8 +576,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         setSnapshot(next);
         notify(
           entries.length === 1
-            ? `${entries[0].item.booking.localClientName} için 24 saatlik SMS hatırlatması iletildi.`
-            : `${entries.length} randevu için 24 saatlik SMS hatırlatması gönderildi.`
+            ? `${entries[0].item.booking.localClientName} hatırlatması gönderildi olarak işaretlendi.`
+            : `${entries.length} hatırlatma gönderildi olarak işaretlendi.`
         );
       }, 'SMS gönderilirken bir hata oluştu.');
     },

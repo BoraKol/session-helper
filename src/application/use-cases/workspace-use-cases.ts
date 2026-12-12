@@ -31,6 +31,7 @@ import {
   normalizeWhatsAppPhone,
   PRESET_ORDER,
   presetClinicId,
+  renderReminderPreview,
   sanitizeBusinessConfig,
   sanitizeReminderTemplates,
   SECTOR_TEMPLATES,
@@ -349,7 +350,31 @@ export class WorkspaceUseCases {
       ? ENTRY_TRIGGERS.find((t) => t.intentCode === intentCode)
       : undefined;
 
-    const greeting = clinic.greetingMessage?.trim() || buildGreetingForConfig(clinic);
+    const defaultGreeting =
+      clinic.greetingMessage?.trim() || buildGreetingForConfig(clinic);
+    let greeting = defaultGreeting;
+    if (intentCode === 'CEVAPSIZ_CAGRI_DONUS') {
+      const defaults = getDefaultReminderTemplates(clinic);
+      const templates = sanitizeReminderTemplates(
+        clinic.reminderTemplates,
+        defaults
+      );
+      const missedTpl = templates.find(
+        (t) => t.trigger === 'missed_call' && t.enabled
+      );
+      if (missedTpl) {
+        const renderedMissed = renderReminderPreview(missedTpl.body, {
+          businessName: clinic.businessName,
+          practitionerName: clinic.practitionerName,
+          serviceName: clinic.services[0]?.name || 'Ön Görüşme',
+          dateLabel: 'Yarın',
+          timeLabel: clinic.workStart,
+          mode:
+            clinic.services[0]?.mode === 'Yüz Yüze' ? 'Yüz Yüze' : 'Online',
+        });
+        greeting = `${renderedMissed}\n\nGizliliğiniz için bu sohbet yalnızca randevu amaçlıdır; başlamak için **Onaylıyorum** yazabilirsiniz.`;
+      }
+    }
     const messages = [];
 
     if (trigger && intentCode) {
