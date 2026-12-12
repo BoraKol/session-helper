@@ -352,7 +352,7 @@ export default function SetupWizardTab({
     ctx.fillStyle = '#0F172A';
     ctx.fillRect(16, 16, width - 32, 92);
     ctx.fillStyle = '#FFFFFF';
-    ctx.font = '600 22px "Plus Jakarta Sans", sans-serif';
+    ctx.font = '700 22px "Manrope", "Inter", sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(
       (draft.businessName.trim() || 'Randevu Merkezi').slice(0, 34),
@@ -361,7 +361,7 @@ export default function SetupWizardTab({
       width - 64
     );
     ctx.fillStyle = '#6EE7B7';
-    ctx.font = '400 14px "Plus Jakarta Sans", sans-serif';
+    ctx.font = '500 14px "Inter", sans-serif';
     ctx.fillText(
       (
         draft.practitionerName.trim() ||
@@ -374,7 +374,7 @@ export default function SetupWizardTab({
     );
 
     ctx.fillStyle = '#0F172A';
-    ctx.font = '600 18px "Plus Jakarta Sans", sans-serif';
+    ctx.font = '700 18px "Manrope", "Inter", sans-serif';
     ctx.fillText(
       qrTarget === 'public'
         ? '7/24 Hızlı Randevu & Bilgi'
@@ -390,7 +390,7 @@ export default function SetupWizardTab({
     ctx.imageSmoothingEnabled = true;
 
     ctx.fillStyle = '#334155';
-    ctx.font = '500 15px "Plus Jakarta Sans", sans-serif';
+    ctx.font = '500 15px "Inter", sans-serif';
     ctx.fillText(
       qrTarget === 'public' ? '7/24 Çevrimiçi Randevu Asistanı' : `+${sanitizedPhone}`,
       width / 2,
@@ -398,7 +398,7 @@ export default function SetupWizardTab({
       width - 64
     );
     ctx.fillStyle = '#64748B';
-    ctx.font = '400 13px "Plus Jakarta Sans", sans-serif';
+    ctx.font = '400 13px "Inter", sans-serif';
     ctx.fillText(
       qrTarget === 'public'
         ? 'Kameranızla okutup müsait saatleri görün ve anında randevu alın'
