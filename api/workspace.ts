@@ -21,9 +21,14 @@ const MAX_WORKSPACE_BYTES = 512 * 1024; // 512 KB cap protects free tier storage
 const workspaceWriteLimiter = new MemoryRateLimiter(60, 60_000);
 
 function isValidSnapshot(value: unknown): value is WorkspacePayloadDto {
-  if (!value || typeof value !== 'object') return false;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const obj = value as Partial<WorkspacePayloadDto>;
-  return Array.isArray(obj.clinics) && typeof obj.pointers === 'object';
+  return (
+    Array.isArray(obj.clinics) &&
+    Boolean(obj.pointers) &&
+    typeof obj.pointers === 'object' &&
+    !Array.isArray(obj.pointers)
+  );
 }
 
 export async function GET(request: Request): Promise<Response> {

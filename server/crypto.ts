@@ -19,6 +19,8 @@ const MAX_MESSAGES_PER_SESSION = 100;
 const MAX_BOOKINGS = 100;
 const MAX_SMS_REMINDERS = 100;
 const MAX_AUDIT_LOGS = 60;
+const MAX_SANITIZE_DEPTH = 12;
+const FORBIDDEN_OBJECT_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
 
 export function generateHexToken(byteLength = 16): string {
   return randomBytes(byteLength).toString('hex');
@@ -159,7 +161,10 @@ export function encryptPiiServer(plaintext: string, key: Buffer): string {
   return `${PII_PREFIX}${iv.toString('hex')}:${authTag.toString('hex')}:${encrypted.toString('hex')}`;
 }
 
-export function decryptPiiServer(ciphertext: string, key: Buffer): string {
+export function decryptPiiServer(
+  ciphertext: string,
+  keyOrKeys: Buffer | ReadonlyArray<Buffer>
+): string {
   if (!ciphertext) return '';
   if (!isServerEncryptedPii(ciphertext)) return ciphertext;
 
@@ -167,30 +172,130 @@ export function decryptPiiServer(ciphertext: string, key: Buffer): string {
   const [ivHex, tagHex, dataHex] = rest.split(':');
   if (!ivHex || !tagHex || !dataHex) return 'Şifreli Kayıt';
 
-  try {
-    const decipher = createDecipheriv(
-      'aes-256-gcm',
-      key,
-      Buffer.from(ivHex, 'hex')
-    );
-    decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
-    const decrypted = Buffer.concat([
-      decipher.update(Buffer.from(dataHex, 'hex')),
-      decipher.final(),
-    ]);
-    return decrypted.toString('utf8');
-  } catch {
-    return 'Şifreli Kayıt';
+  const iv = Buffer.from(ivHex, 'hex');
+  const tag = Buffer.from(tagHex, 'hex');
+  const data = Buffer.from(dataHex, 'hex');
+  const keys = Array.isArray(keyOrKeys) ? keyOrKeys : [keyOrKeys];
+
+  for (const key of keys) {
+    try {
+      const decipher = createDecipheriv('aes-256-gcm', key, iv);
+      decipher.setAuthTag(tag);
+      const decrypted = Buffer.concat([decipher.update(data), decipher.final()]);
+      return decrypted.toString('utf8');
+    } catch {
+      // Try next rotation key if configured
+    }
   }
+
+  return 'Şifreli Kayıt';
+}
+
+function stripDangerousKeys<T>(value: T, depth = 0): T {
+  if (value === null || value === undefined || typeof value !== 'object') {
+    return value;
+  }
+  if (depth >= MAX_SANITIZE_DEPTH) {
+    return (Array.isArray(value) ? [] : {}) as T;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => stripDangerousKeys(item, depth + 1)) as T;
+  }
+  const clean: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (FORBIDDEN_OBJECT_KEYS.has(k)) continue;
+    clean[k] = stripDangerousKeys(v, depth + 1);
+  }
+  return clean as T;
+}
+
+function transformStringMap(
+  record: unknown,
+  transform: (value: string) => string
+): Record<string, string> | undefined {
+  if (!record || typeof record !== 'object' || Array.isArray(record)) {
+    return undefined;
+  }
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(record as Record<string, unknown>)) {
+    if (FORBIDDEN_OBJECT_KEYS.has(k)) continue;
+    if (typeof v === 'string') {
+      out[k] = v ? transform(v) : v;
+    }
+  }
+  return out;
+}
+
+function transformSessionMessages(
+  messages: unknown,
+  transform: (value: string) => string
+): Array<Record<string, unknown>> {
+  if (!Array.isArray(messages)) return [];
+  return messages.map((raw) => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      return {};
+    }
+    const msg = raw as Record<string, unknown> & {
+      text?: unknown;
+      voiceNote?: unknown;
+    };
+    const next: Record<string, unknown> = { ...msg };
+    if (typeof msg.text === 'string' && msg.text) {
+      next.text = transform(msg.text);
+    }
+    if (
+      msg.voiceNote &&
+      typeof msg.voiceNote === 'object' &&
+      !Array.isArray(msg.voiceNote)
+    ) {
+      const vn = msg.voiceNote as Record<string, unknown> & {
+        transcript?: unknown;
+      };
+      next.voiceNote = {
+        ...vn,
+        ...(typeof vn.transcript === 'string' && vn.transcript
+          ? { transcript: transform(vn.transcript) }
+          : {}),
+      };
+    }
+    return next;
+  });
 }
 
 /**
- * Bounds collections to protect serverless memory and Neon Free Tier storage limits.
+ * Bounds collections & strips prototype-pollution keys to protect serverless memory,
+ * PostgreSQL JSONB integrity, and Neon Free Tier storage limits.
  */
 export function boundWorkspacePayload(
   input: WorkspacePayloadDto,
   ownerId: string
 ): WorkspacePayloadDto {
+  const safeClinics = Array.isArray(input.clinics)
+    ? input.clinics.slice(0, MAX_CLINICS).map((c) => stripDangerousKeys(c))
+    : [];
+  const safeSessions = Array.isArray(input.sessions)
+    ? input.sessions.slice(0, MAX_SESSIONS).map((s) => {
+        const clean = stripDangerousKeys(s);
+        return {
+          ...clean,
+          messages: Array.isArray(clean.messages)
+            ? clean.messages.slice(-MAX_MESSAGES_PER_SESSION)
+            : [],
+        };
+      })
+    : [];
+  const safeBookings = Array.isArray(input.bookings)
+    ? input.bookings.slice(0, MAX_BOOKINGS).map((b) => stripDangerousKeys(b))
+    : [];
+  const safeReminders = Array.isArray(input.smsReminders)
+    ? input.smsReminders
+        .slice(0, MAX_SMS_REMINDERS)
+        .map((r) => stripDangerousKeys(r))
+    : [];
+  const safeLogs = Array.isArray(input.auditLogs)
+    ? input.auditLogs.slice(0, MAX_AUDIT_LOGS).map((l) => stripDangerousKeys(l))
+    : [];
+
   return {
     version: typeof input.version === 'number' ? input.version : 2,
     ownerId,
@@ -202,26 +307,11 @@ export function boundWorkspacePayload(
       activeClinicId: String(input.pointers?.activeClinicId ?? ''),
       activeSessionId: String(input.pointers?.activeSessionId ?? ''),
     },
-    clinics: Array.isArray(input.clinics)
-      ? input.clinics.slice(0, MAX_CLINICS)
-      : [],
-    sessions: Array.isArray(input.sessions)
-      ? input.sessions.slice(0, MAX_SESSIONS).map((s) => ({
-          ...s,
-          messages: Array.isArray(s.messages)
-            ? s.messages.slice(-MAX_MESSAGES_PER_SESSION)
-            : [],
-        }))
-      : [],
-    bookings: Array.isArray(input.bookings)
-      ? input.bookings.slice(0, MAX_BOOKINGS)
-      : [],
-    smsReminders: Array.isArray(input.smsReminders)
-      ? input.smsReminders.slice(0, MAX_SMS_REMINDERS)
-      : [],
-    auditLogs: Array.isArray(input.auditLogs)
-      ? input.auditLogs.slice(0, MAX_AUDIT_LOGS)
-      : [],
+    clinics: safeClinics,
+    sessions: safeSessions,
+    bookings: safeBookings,
+    smsReminders: safeReminders,
+    auditLogs: safeLogs,
   };
 }
 
@@ -229,70 +319,102 @@ export function encryptWorkspacePii(
   payload: WorkspacePayloadDto,
   key: Buffer
 ): WorkspacePayloadDto {
+  const enc = (val: string) => encryptPiiServer(val, key);
+
   return {
     ...payload,
-    sessions: payload.sessions.map((s) => ({
-      ...s,
-      localClientName:
-        typeof s.localClientName === 'string'
-          ? encryptPiiServer(s.localClientName, key)
-          : s.localClientName,
-    })),
-    bookings: payload.bookings.map((b) => ({
-      ...b,
-      localClientName:
-        typeof b.localClientName === 'string'
-          ? encryptPiiServer(b.localClientName, key)
-          : b.localClientName,
-      ...(typeof b.localClientPhone === 'string' && b.localClientPhone
-        ? { localClientPhone: encryptPiiServer(b.localClientPhone, key) }
-        : {}),
-      ...(typeof b.localClientEmail === 'string' && b.localClientEmail
-        ? { localClientEmail: encryptPiiServer(b.localClientEmail, key) }
-        : {}),
-    })),
-    smsReminders: payload.smsReminders.map((r) => ({
+    sessions: (payload.sessions ?? []).map((s) => {
+      const intakeAnswers = transformStringMap(s.intakeAnswers, enc);
+      return {
+        ...s,
+        localClientName:
+          typeof s.localClientName === 'string'
+            ? enc(s.localClientName)
+            : s.localClientName,
+        ...(intakeAnswers ? { intakeAnswers } : {}),
+        ...(Array.isArray(s.messages)
+          ? { messages: transformSessionMessages(s.messages, enc) }
+          : {}),
+      };
+    }),
+    bookings: (payload.bookings ?? []).map((b) => {
+      const intakeAnswers = transformStringMap(b.intakeAnswers, enc);
+      return {
+        ...b,
+        localClientName:
+          typeof b.localClientName === 'string'
+            ? enc(b.localClientName)
+            : b.localClientName,
+        ...(typeof b.localClientPhone === 'string' && b.localClientPhone
+          ? { localClientPhone: enc(b.localClientPhone) }
+          : {}),
+        ...(typeof b.localClientEmail === 'string' && b.localClientEmail
+          ? { localClientEmail: enc(b.localClientEmail) }
+          : {}),
+        ...(intakeAnswers ? { intakeAnswers } : {}),
+      };
+    }),
+    smsReminders: (payload.smsReminders ?? []).map((r) => ({
       ...r,
       localClientName:
         typeof r.localClientName === 'string'
-          ? encryptPiiServer(r.localClientName, key)
+          ? enc(r.localClientName)
           : r.localClientName,
+      ...(typeof r.messageBody === 'string' && r.messageBody
+        ? { messageBody: enc(r.messageBody) }
+        : {}),
     })),
   };
 }
 
 export function decryptWorkspacePii(
   payload: WorkspacePayloadDto,
-  key: Buffer
+  keyOrKeys: Buffer | ReadonlyArray<Buffer>
 ): WorkspacePayloadDto {
+  const dec = (val: string) => decryptPiiServer(val, keyOrKeys);
+
   return {
     ...payload,
-    sessions: (payload.sessions ?? []).map((s) => ({
-      ...s,
-      localClientName:
-        typeof s.localClientName === 'string'
-          ? decryptPiiServer(s.localClientName, key)
-          : s.localClientName,
-    })),
-    bookings: (payload.bookings ?? []).map((b) => ({
-      ...b,
-      localClientName:
-        typeof b.localClientName === 'string'
-          ? decryptPiiServer(b.localClientName, key)
-          : b.localClientName,
-      ...(typeof b.localClientPhone === 'string' && b.localClientPhone
-        ? { localClientPhone: decryptPiiServer(b.localClientPhone, key) }
-        : {}),
-      ...(typeof b.localClientEmail === 'string' && b.localClientEmail
-        ? { localClientEmail: decryptPiiServer(b.localClientEmail, key) }
-        : {}),
-    })),
+    sessions: (payload.sessions ?? []).map((s) => {
+      const intakeAnswers = transformStringMap(s.intakeAnswers, dec);
+      return {
+        ...s,
+        localClientName:
+          typeof s.localClientName === 'string'
+            ? dec(s.localClientName)
+            : s.localClientName,
+        ...(intakeAnswers ? { intakeAnswers } : {}),
+        ...(Array.isArray(s.messages)
+          ? { messages: transformSessionMessages(s.messages, dec) }
+          : {}),
+      };
+    }),
+    bookings: (payload.bookings ?? []).map((b) => {
+      const intakeAnswers = transformStringMap(b.intakeAnswers, dec);
+      return {
+        ...b,
+        localClientName:
+          typeof b.localClientName === 'string'
+            ? dec(b.localClientName)
+            : b.localClientName,
+        ...(typeof b.localClientPhone === 'string' && b.localClientPhone
+          ? { localClientPhone: dec(b.localClientPhone) }
+          : {}),
+        ...(typeof b.localClientEmail === 'string' && b.localClientEmail
+          ? { localClientEmail: dec(b.localClientEmail) }
+          : {}),
+        ...(intakeAnswers ? { intakeAnswers } : {}),
+      };
+    }),
     smsReminders: (payload.smsReminders ?? []).map((r) => ({
       ...r,
       localClientName:
         typeof r.localClientName === 'string'
-          ? decryptPiiServer(r.localClientName, key)
+          ? dec(r.localClientName)
           : r.localClientName,
+      ...(typeof r.messageBody === 'string' && r.messageBody
+        ? { messageBody: dec(r.messageBody) }
+        : {}),
     })),
   };
 }

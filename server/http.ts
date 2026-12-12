@@ -167,7 +167,19 @@ export function isAllowedOrigin(request: Request): boolean {
   }
 }
 
+export function sanitizeLogMessage(raw: string): string {
+  return raw
+    .replace(/postgres(?:ql)?:\/\/[^\s"'`]+/gi, 'postgresql://[REDACTED]')
+    .replace(/Bearer\s+[A-Za-z0-9._~+/-]+=*/gi, 'Bearer [REDACTED]')
+    .replace(/\bre_[A-Za-z0-9_]{12,}\b/g, 're_[REDACTED]')
+    .replace(/\bAIza[A-Za-z0-9_-]{20,}\b/g, 'AIza[REDACTED]')
+    .replace(/([?&](?:key|token|secret|password|verify_token)=)[^&\s"'`]+/gi, '$1[REDACTED]')
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[REDACTED_EMAIL]')
+    .replace(/(?:\+?90|0)?\s*5\d{2}[\s.-]*\d{3}[\s.-]*\d{2}[\s.-]*\d{2}/g, '[REDACTED_PHONE]')
+    .slice(0, 500);
+}
+
 export function logServerError(scope: string, error: unknown): void {
   const message = error instanceof Error ? error.message : String(error);
-  console.error(`[SessionHelper:api:${scope}]`, message);
+  console.error(`[SessionHelper:api:${scope}]`, sanitizeLogMessage(message));
 }

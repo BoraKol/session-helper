@@ -1,6 +1,7 @@
 import { createHash, createHmac } from 'node:crypto';
 
 let warnedDerivedSessionSecret = false;
+let warnedDerivedPiiKey = false;
 
 /**
  * Resolves the Neon PostgreSQL connection string from standard Vercel/Neon env vars.
@@ -114,8 +115,37 @@ export function getSessionSecret(): string {
  * Resolves 32-byte AES-256-GCM key for encrypting PII fields inside Neon JSONB storage.
  */
 export function getPiiEncryptionKey(): Buffer {
-  const raw =
-    process.env.DATA_ENCRYPTION_KEY?.trim() ||
-    `derived:${getSessionSecret()}:pii-v1`;
+  const explicit = process.env.DATA_ENCRYPTION_KEY?.trim();
+  if (explicit && explicit.length >= 16) {
+    return createHash('sha256').update(explicit, 'utf8').digest();
+  }
+
+  if (isProductionRuntime() && !warnedDerivedPiiKey) {
+    warnedDerivedPiiKey = true;
+    console.warn(
+      '[SessionHelper:env] DATA_ENCRYPTION_KEY not set; deriving PII key from SESSION_SECRET. Set an independent DATA_ENCRYPTION_KEY in Vercel Project Settings for defense-in-depth.'
+    );
+  }
+
+  const raw = `derived:${getSessionSecret()}:pii-v1`;
   return createHash('sha256').update(raw, 'utf8').digest();
+}
+
+/**
+ * Returns ordered AES-256-GCM decryption keys (primary first, plus optional rotation key).
+ * Allows zero-downtime rotation via DATA_ENCRYPTION_KEY_PREVIOUS without breaking existing rows.
+ */
+export function getPiiDecryptionKeys(): Buffer[] {
+  const primary = getPiiEncryptionKey();
+  const keys: Buffer[] = [primary];
+
+  const previous = process.env.DATA_ENCRYPTION_KEY_PREVIOUS?.trim();
+  if (previous && previous.length >= 16) {
+    const prevKey = createHash('sha256').update(previous, 'utf8').digest();
+    if (!prevKey.equals(primary)) {
+      keys.push(prevKey);
+    }
+  }
+
+  return keys;
 }

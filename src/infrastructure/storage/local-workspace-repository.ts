@@ -105,31 +105,71 @@ export class LocalWorkspaceRepository implements IWorkspaceRepository {
     };
   }
 
+  private async transformStringRecord(
+    record: Record<string, string> | undefined,
+    transform: (value: string) => Promise<string>
+  ): Promise<Record<string, string>> {
+    if (!record || typeof record !== 'object') return {};
+    const out: Record<string, string> = {};
+    const entries = Object.entries(record).filter(
+      ([k]) => k !== '__proto__' && k !== 'prototype' && k !== 'constructor'
+    );
+    await Promise.all(
+      entries.map(async ([k, v]) => {
+        if (typeof v === 'string') {
+          out[k] = v ? await transform(v) : v;
+        }
+      })
+    );
+    return out;
+  }
+
   private async encryptSnapshot(
     snapshot: WorkspaceSnapshot
   ): Promise<WorkspaceSnapshot> {
+    const enc = (val: string) => this.crypto.encryptPii(val);
+
     const encryptedSessions = await Promise.all(
       snapshot.sessions.map(async (s) => ({
         ...s,
-        localClientName: await this.crypto.encryptPii(s.localClientName),
+        localClientName: await enc(s.localClientName),
+        intakeAnswers: await this.transformStringRecord(s.intakeAnswers, enc),
+        messages: await Promise.all(
+          (s.messages ?? []).map(async (m) => ({
+            ...m,
+            text: m.text ? await enc(m.text) : m.text,
+            ...(m.voiceNote
+              ? {
+                  voiceNote: {
+                    ...m.voiceNote,
+                    transcript: m.voiceNote.transcript
+                      ? await enc(m.voiceNote.transcript)
+                      : m.voiceNote.transcript,
+                  },
+                }
+              : {}),
+          }))
+        ),
       }))
     );
     const encryptedBookings = await Promise.all(
       snapshot.bookings.map(async (b) => ({
         ...b,
-        localClientName: await this.crypto.encryptPii(b.localClientName),
+        localClientName: await enc(b.localClientName),
         ...(b.localClientPhone
-          ? { localClientPhone: await this.crypto.encryptPii(b.localClientPhone) }
+          ? { localClientPhone: await enc(b.localClientPhone) }
           : {}),
         ...(b.localClientEmail
-          ? { localClientEmail: await this.crypto.encryptPii(b.localClientEmail) }
+          ? { localClientEmail: await enc(b.localClientEmail) }
           : {}),
+        intakeAnswers: await this.transformStringRecord(b.intakeAnswers, enc),
       }))
     );
     const encryptedReminders = await Promise.all(
       snapshot.smsReminders.map(async (r) => ({
         ...r,
-        localClientName: await this.crypto.encryptPii(r.localClientName),
+        localClientName: await enc(r.localClientName),
+        messageBody: r.messageBody ? await enc(r.messageBody) : r.messageBody,
       }))
     );
 
@@ -144,28 +184,49 @@ export class LocalWorkspaceRepository implements IWorkspaceRepository {
   private async decryptSnapshot(
     snapshot: WorkspaceSnapshot
   ): Promise<WorkspaceSnapshot> {
+    const dec = (val: string) => this.crypto.decryptPii(val);
+
     const decryptedSessions = await Promise.all(
       snapshot.sessions.map(async (s) => ({
         ...s,
-        localClientName: await this.crypto.decryptPii(s.localClientName),
+        localClientName: await dec(s.localClientName),
+        intakeAnswers: await this.transformStringRecord(s.intakeAnswers, dec),
+        messages: await Promise.all(
+          (s.messages ?? []).map(async (m) => ({
+            ...m,
+            text: m.text ? await dec(m.text) : m.text,
+            ...(m.voiceNote
+              ? {
+                  voiceNote: {
+                    ...m.voiceNote,
+                    transcript: m.voiceNote.transcript
+                      ? await dec(m.voiceNote.transcript)
+                      : m.voiceNote.transcript,
+                  },
+                }
+              : {}),
+          }))
+        ),
       }))
     );
     const decryptedBookings = await Promise.all(
       snapshot.bookings.map(async (b) => ({
         ...b,
-        localClientName: await this.crypto.decryptPii(b.localClientName),
+        localClientName: await dec(b.localClientName),
         ...(b.localClientPhone
-          ? { localClientPhone: await this.crypto.decryptPii(b.localClientPhone) }
+          ? { localClientPhone: await dec(b.localClientPhone) }
           : {}),
         ...(b.localClientEmail
-          ? { localClientEmail: await this.crypto.decryptPii(b.localClientEmail) }
+          ? { localClientEmail: await dec(b.localClientEmail) }
           : {}),
+        intakeAnswers: await this.transformStringRecord(b.intakeAnswers, dec),
       }))
     );
     const decryptedReminders = await Promise.all(
       (snapshot.smsReminders ?? []).map(async (r) => ({
         ...r,
-        localClientName: await this.crypto.decryptPii(r.localClientName),
+        localClientName: await dec(r.localClientName),
+        messageBody: r.messageBody ? await dec(r.messageBody) : r.messageBody,
       }))
     );
 

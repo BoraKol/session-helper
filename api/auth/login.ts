@@ -43,7 +43,7 @@ export async function POST(request: Request): Promise<Response> {
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     const password = typeof body.password === 'string' ? body.password : '';
 
-    if (!EMAIL_RE.test(email) || email.length > 160 || !password) {
+    if (!EMAIL_RE.test(email) || email.length > 160 || !password || password.length > 128) {
       return errorResponse('Geçerli bir e-posta adresi ve şifre gereklidir.', 400);
     }
 

@@ -39,6 +39,7 @@ import {
   isAllowedOrigin,
   parseCookie,
   resolvePublicOrigin,
+  sanitizeLogMessage,
   SESSION_COOKIE_NAME,
 } from '../server/http.js';
 import {
@@ -118,7 +119,24 @@ test('server-crypto: AES-256-GCM PII encryption at rest, bounding & tamper defen
       {
         sessionId: 's1',
         localClientName: 'Ayşe Kaya',
-        messages: Array.from({ length: 140 }, (_, i) => ({ id: i })),
+        intakeAnswers: {
+          tercih: 'Akşam saatleri uygun, telefonum 0532 999 88 77',
+        },
+        messages: Array.from({ length: 140 }, (_, i) => ({
+          id: `m-${i}`,
+          text:
+            i === 139
+              ? 'Merhaba, gizli sohbet metni burada'
+              : `Mesaj ${i}`,
+          ...(i === 139
+            ? {
+                voiceNote: {
+                  durationSeconds: 12,
+                  transcript: 'Sesli not gizli dökümü',
+                },
+              }
+            : {}),
+        })),
       },
     ],
     bookings: [
@@ -127,31 +145,99 @@ test('server-crypto: AES-256-GCM PII encryption at rest, bounding & tamper defen
         localClientName: 'Ayşe Kaya',
         localClientPhone: '+905551234567',
         localClientEmail: 'ayse@ornek.com',
+        intakeAnswers: {
+          not: 'Danışan özel randevu notu',
+        },
       },
     ],
-    smsReminders: [{ id: 'r1', localClientName: 'Ayşe Kaya' }],
+    smsReminders: [
+      {
+        id: 'r1',
+        localClientName: 'Ayşe Kaya',
+        messageBody: 'Sayın Ayşe Kaya yarınki seans hatırlatması',
+      },
+    ],
     auditLogs: Array.from({ length: 90 }, (_, i) => ({ id: i })),
   };
+
+  // Inject forbidden prototype-pollution keys via JSON.parse to verify sanitization
+  const polluted = JSON.parse(
+    '{"__proto__":{"polluted":true},"constructor":{"bad":1},"id":"b-polluted","intakeAnswers":{"__proto__":"drop","safe":"ok"}}'
+  ) as Record<string, unknown>;
+  rawPayload.bookings.push(polluted);
 
   const bounded = boundWorkspacePayload(rawPayload, 'usr_real_owner');
   assert.equal(bounded.ownerId, 'usr_real_owner');
   assert.equal(bounded.sessions[0].messages?.length, 100);
   assert.equal(bounded.auditLogs.length, 60);
+  const sanitizedBooking = bounded.bookings[1];
+  assert.equal(Object.prototype.hasOwnProperty.call(sanitizedBooking, '__proto__'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(sanitizedBooking, 'constructor'), false);
+  assert.equal((sanitizedBooking.intakeAnswers as Record<string, string>).safe, 'ok');
+  assert.equal(
+    Object.prototype.hasOwnProperty.call(sanitizedBooking.intakeAnswers, '__proto__'),
+    false
+  );
 
   const encrypted = encryptWorkspacePii(bounded, key);
+  const serializedEncrypted = JSON.stringify(encrypted);
   assert.equal(isServerEncryptedPii(encrypted.sessions[0].localClientName!), true);
   assert.equal(isServerEncryptedPii(encrypted.bookings[0].localClientName!), true);
   assert.equal(isServerEncryptedPii(encrypted.bookings[0].localClientPhone!), true);
   assert.equal(isServerEncryptedPii(encrypted.bookings[0].localClientEmail!), true);
-  assert.equal(encrypted.bookings[0].localClientEmail!.includes('ayse'), false);
   assert.equal(isServerEncryptedPii(encrypted.smsReminders[0].localClientName!), true);
+  assert.equal(isServerEncryptedPii(encrypted.smsReminders[0].messageBody!), true);
+
+  // Zero plaintext leakage of sensitive client text inside stored PostgreSQL JSONB
+  assert.equal(serializedEncrypted.includes('Ayşe'), false);
+  assert.equal(serializedEncrypted.includes('ayse@ornek.com'), false);
+  assert.equal(serializedEncrypted.includes('+905551234567'), false);
+  assert.equal(serializedEncrypted.includes('gizli sohbet metni'), false);
+  assert.equal(serializedEncrypted.includes('Sesli not gizli dökümü'), false);
+  assert.equal(serializedEncrypted.includes('0532 999 88 77'), false);
+  assert.equal(serializedEncrypted.includes('özel randevu notu'), false);
+  assert.equal(serializedEncrypted.includes('seans hatırlatması'), false);
 
   const decrypted = decryptWorkspacePii(encrypted, key);
   assert.equal(decrypted.sessions[0].localClientName, 'Ayşe Kaya');
+  assert.equal(
+    decrypted.sessions[0].intakeAnswers?.tercih,
+    'Akşam saatleri uygun, telefonum 0532 999 88 77'
+  );
+  const lastMsg = decrypted.sessions[0].messages?.[99];
+  assert.equal(lastMsg?.text, 'Merhaba, gizli sohbet metni burada');
+  assert.equal(lastMsg?.voiceNote?.transcript, 'Sesli not gizli dökümü');
   assert.equal(decrypted.bookings[0].localClientName, 'Ayşe Kaya');
   assert.equal(decrypted.bookings[0].localClientPhone, '+905551234567');
   assert.equal(decrypted.bookings[0].localClientEmail, 'ayse@ornek.com');
+  assert.equal(
+    decrypted.bookings[0].intakeAnswers?.not,
+    'Danışan özel randevu notu'
+  );
   assert.equal(decrypted.smsReminders[0].localClientName, 'Ayşe Kaya');
+  assert.equal(
+    decrypted.smsReminders[0].messageBody,
+    'Sayın Ayşe Kaya yarınki seans hatırlatması'
+  );
+
+  // Zero-downtime key rotation: decrypt with [newKey, oldKey] succeeds; wrong key fails closed
+  const rotatedKey = createHash('sha256').update('rotated-new-key').digest();
+  const rotatedDecrypted = decryptWorkspacePii(encrypted, [rotatedKey, key]);
+  assert.equal(rotatedDecrypted.bookings[0].localClientName, 'Ayşe Kaya');
+  assert.equal(
+    rotatedDecrypted.smsReminders[0].messageBody,
+    'Sayın Ayşe Kaya yarınki seans hatırlatması'
+  );
+  const wrongKeyDecrypted = decryptWorkspacePii(encrypted, [rotatedKey]);
+  assert.equal(wrongKeyDecrypted.bookings[0].localClientName, 'Şifreli Kayıt');
+
+  // Backward compatibility: legacy unencrypted records remain readable
+  const legacyDecrypted = decryptWorkspacePii(bounded, key);
+  assert.equal(legacyDecrypted.bookings[0].localClientName, 'Ayşe Kaya');
+  assert.equal(
+    legacyDecrypted.smsReminders[0].messageBody,
+    'Sayın Ayşe Kaya yarınki seans hatırlatması'
+  );
 
   const tokenHashA = sha256HexServer('single-use-reset-token');
   const tokenHashB = sha256HexServer('single-use-reset-token');
@@ -212,6 +298,16 @@ test('server-http: HttpOnly cookie serialization, parsing, and origin CSRF guard
     resolvePublicOrigin(multiProxyReq),
     'https://session-helper.vercel.app'
   );
+
+  // Server log sanitizer must strip DB connection credentials, API keys, and PII
+  const redacted = sanitizeLogMessage(
+    'Neon error on postgresql://neondb_owner:SuperSecretPass@ep-x.neon.tech/neondb?sslmode=require key=AIzaSy1234567890123456789012 Bearer tok_abc123 user=ayse@klinik.com tel=0532 123 45 67'
+  );
+  assert.equal(redacted.includes('SuperSecretPass'), false);
+  assert.equal(redacted.includes('AIzaSy'), false);
+  assert.equal(redacted.includes('tok_abc123'), false);
+  assert.equal(redacted.includes('ayse@klinik.com'), false);
+  assert.equal(redacted.includes('0532 123 45 67'), false);
 });
 
 test('api-routes: health, logout, me, and workspace auth/CSRF guards work with Web Standard Request/Response', async () => {
@@ -364,6 +460,21 @@ test('api-auth-login-register: enforces CSRF, input validation, and brute-force 
     })
   );
   assert.equal(badEmailLogin.status, 400);
+
+  const hugePassLogin = await loginPost(
+    new Request('https://app.example.com/api/auth/login', {
+      method: 'POST',
+      headers: {
+        origin: 'https://app.example.com',
+        'x-forwarded-for': '203.0.113.53',
+      },
+      body: JSON.stringify({
+        email: 'valid@klinik.com',
+        password: 'a'.repeat(200),
+      }),
+    })
+  );
+  assert.equal(hugePassLogin.status, 400);
 
   const crossReg = await registerPost(
     new Request('https://app.example.com/api/auth/register', {

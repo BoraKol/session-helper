@@ -37,7 +37,13 @@ export interface WorkspacePayloadDto {
   sessions: Array<
     Record<string, unknown> & {
       localClientName?: string;
-      messages?: unknown[];
+      intakeAnswers?: Record<string, string>;
+      messages?: Array<
+        Record<string, unknown> & {
+          text?: string;
+          voiceNote?: { durationSeconds?: number; transcript?: string };
+        }
+      >;
     }
   >;
   bookings: Array<
@@ -45,11 +51,13 @@ export interface WorkspacePayloadDto {
       localClientName?: string;
       localClientPhone?: string;
       localClientEmail?: string;
+      intakeAnswers?: Record<string, string>;
     }
   >;
   smsReminders: Array<
     Record<string, unknown> & {
       localClientName?: string;
+      messageBody?: string;
     }
   >;
   auditLogs: Array<Record<string, unknown>>;

@@ -43,8 +43,8 @@ export async function ensureDatabaseSchema(sql = getSqlClient()): Promise<void> 
       await sql`
         CREATE TABLE IF NOT EXISTS sh_users (
           id TEXT PRIMARY KEY,
-          email TEXT NOT NULL UNIQUE,
-          display_name TEXT NOT NULL,
+          email TEXT NOT NULL UNIQUE CHECK (email = lower(email) AND length(email) <= 254),
+          display_name TEXT NOT NULL CHECK (length(display_name) BETWEEN 1 AND 120),
           password_salt TEXT NOT NULL,
           password_hash TEXT NOT NULL,
           email_verified BOOLEAN NOT NULL DEFAULT FALSE,
@@ -58,8 +58,8 @@ export async function ensureDatabaseSchema(sql = getSqlClient()): Promise<void> 
       await sql`
         CREATE TABLE IF NOT EXISTS sh_workspaces (
           owner_id TEXT PRIMARY KEY REFERENCES sh_users(id) ON DELETE CASCADE,
-          payload JSONB NOT NULL,
-          version INTEGER NOT NULL DEFAULT 1,
+          payload JSONB NOT NULL CHECK (jsonb_typeof(payload) = 'object'),
+          version INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
       `;
@@ -67,7 +67,7 @@ export async function ensureDatabaseSchema(sql = getSqlClient()): Promise<void> 
         CREATE TABLE IF NOT EXISTS sh_auth_tokens (
           token_hash TEXT PRIMARY KEY,
           user_id TEXT NOT NULL REFERENCES sh_users(id) ON DELETE CASCADE,
-          purpose TEXT NOT NULL,
+          purpose TEXT NOT NULL CHECK (purpose IN ('password_reset', 'email_verify')),
           expires_at TIMESTAMPTZ NOT NULL,
           used_at TIMESTAMPTZ,
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -77,7 +77,7 @@ export async function ensureDatabaseSchema(sql = getSqlClient()): Promise<void> 
         CREATE TABLE IF NOT EXISTS sh_reminder_dispatches (
           booking_id TEXT PRIMARY KEY,
           owner_id TEXT NOT NULL REFERENCES sh_users(id) ON DELETE CASCADE,
-          channel TEXT NOT NULL,
+          channel TEXT NOT NULL CHECK (channel IN ('email', 'whatsapp', 'sms')),
           sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
       `;
@@ -97,6 +97,10 @@ export async function ensureDatabaseSchema(sql = getSqlClient()): Promise<void> 
       await sql`
         CREATE INDEX IF NOT EXISTS idx_sh_auth_tokens_user_purpose
           ON sh_auth_tokens (user_id, purpose)
+      `;
+      await sql`
+        CREATE INDEX IF NOT EXISTS idx_sh_auth_tokens_expires_at
+          ON sh_auth_tokens (expires_at)
       `;
       await sql`
         CREATE INDEX IF NOT EXISTS idx_sh_public_clinics_owner

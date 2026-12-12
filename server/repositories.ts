@@ -8,7 +8,7 @@ import {
   verifyPasswordScrypt,
 } from './crypto.js';
 import { ensureDatabaseSchema, getSqlClient } from './db.js';
-import { getPiiEncryptionKey } from './env.js';
+import { getPiiDecryptionKeys, getPiiEncryptionKey } from './env.js';
 import {
   buildDeterministicPublicCode,
   PUBLIC_CODE_RE,
@@ -121,13 +121,19 @@ export async function registerUserAccount(params: {
   return toPublicUser(mapUserRow(rows[0]));
 }
 
+const DUMMY_SCRYPT_SALT = '00000000000000000000000000000000';
+
 export async function authenticateUserAccount(params: {
   email: string;
   password: string;
 }): Promise<PublicUserDto | null> {
   const email = params.email.trim().toLowerCase();
   const user = await findUserByEmail(email);
-  if (!user) return null;
+  if (!user) {
+    // Constant-time scrypt execution prevents timing-based email enumeration
+    await hashPasswordScrypt(params.password, DUMMY_SCRYPT_SALT);
+    return null;
+  }
 
   const valid = await verifyPasswordScrypt(
     params.password,
@@ -156,12 +162,11 @@ export async function issueAuthToken(params: {
   const sql = getSqlClient();
   await ensureDatabaseSchema(sql);
 
-  // Prune only expired tokens so an earlier email in a Gmail thread still works until one is used
+  // Prune expired tokens for this user + globally expired stale tokens (>7 days)
   await sql`
     DELETE FROM sh_auth_tokens
-    WHERE user_id = ${params.userId}
-      AND purpose = ${params.purpose}
-      AND expires_at <= NOW()
+    WHERE (user_id = ${params.userId} AND purpose = ${params.purpose} AND expires_at <= NOW())
+       OR expires_at <= NOW() - INTERVAL '7 days'
   `;
 
   await sql`
@@ -404,7 +409,7 @@ export async function loadUserWorkspace(
 
   if (!rows[0] || !rows[0].payload) return null;
 
-  const decrypted = decryptWorkspacePii(rows[0].payload, getPiiEncryptionKey());
+  const decrypted = decryptWorkspacePii(rows[0].payload, getPiiDecryptionKeys());
   const hydratedClinics = await syncPublicClinics(
     ownerId,
     Array.isArray(decrypted.clinics) ? decrypted.clinics : []
@@ -466,6 +471,7 @@ export async function saveUserWorkspace(
 export async function deleteUserWorkspace(ownerId: string): Promise<void> {
   const sql = getSqlClient();
   await ensureDatabaseSchema(sql);
+  await sql`DELETE FROM sh_reminder_dispatches WHERE owner_id = ${ownerId}`;
   await sql`DELETE FROM sh_public_clinics WHERE owner_id = ${ownerId}`;
   await sql`DELETE FROM sh_workspaces WHERE owner_id = ${ownerId}`;
 }
@@ -502,7 +508,7 @@ export async function findWorkspaceByPublicCode(publicCode: string): Promise<{
     clinicId: row.clinic_id,
     publicCode: row.public_code,
     version: row.version,
-    snapshot: decryptWorkspacePii(row.payload, getPiiEncryptionKey()),
+    snapshot: decryptWorkspacePii(row.payload, getPiiDecryptionKeys()),
   };
 }
 
@@ -544,13 +550,13 @@ export async function listWorkspacesForReminderCron(
     LIMIT ${limit}
   `) as WorkspaceRow[];
 
-  const key = getPiiEncryptionKey();
+  const keys = getPiiDecryptionKeys();
   const out: Array<{ ownerId: string; snapshot: WorkspacePayloadDto }> = [];
   for (const row of rows) {
     if (!row.owner_id || !row.payload) continue;
     out.push({
       ownerId: row.owner_id,
-      snapshot: decryptWorkspacePii(row.payload, key),
+      snapshot: decryptWorkspacePii(row.payload, keys),
     });
   }
   return out;
