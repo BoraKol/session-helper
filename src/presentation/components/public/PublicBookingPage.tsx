@@ -563,19 +563,20 @@ export default function PublicBookingPage({ publicCode }: PublicBookingPageProps
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {directWaUrl && (
               <a
                 href={directWaUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
+                aria-label="WhatsApp ile iletişime geç"
+                className="inline-flex items-center justify-center gap-1.5 w-8 h-8 sm:w-auto sm:h-auto sm:px-3 sm:py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
               >
                 <MessageCircle
-                  className="w-3.5 h-3.5 text-[#25D366]"
+                  className="w-3.5 h-3.5 text-[#25D366] shrink-0"
                   aria-hidden="true"
                 />
-                WhatsApp
+                <span className="hidden sm:inline">WhatsApp</span>
               </a>
             )}
             <ThemeToggle variant="compact" />
@@ -788,7 +789,7 @@ export default function PublicBookingPage({ publicCode }: PublicBookingPageProps
             {/* LEFT: 24/7 Live Information & Appointment Assistant Chat */}
             <section
               className={cn(
-                'lg:col-span-5 lg:sticky lg:top-[76px] bg-white dark:bg-[#0F172A] border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-xl shadow-slate-900/[0.04] dark:shadow-black/40 overflow-hidden flex flex-col h-[560px] lg:h-[calc(100vh-110px)] lg:max-h-[680px]',
+                'lg:col-span-5 lg:sticky lg:top-[76px] bg-white dark:bg-[#0F172A] border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-xl shadow-slate-900/[0.04] dark:shadow-black/40 overflow-hidden flex flex-col h-[min(560px,74dvh)] lg:h-[calc(100dvh-110px)] lg:max-h-[680px]',
                 mobilePanel === 'chat' ? 'flex' : 'hidden lg:flex'
               )}
             >
@@ -861,14 +862,14 @@ export default function PublicBookingPage({ publicCode }: PublicBookingPageProps
               </div>
 
               <div className="p-3 bg-white dark:bg-[#0F172A] border-t border-slate-100 dark:border-slate-800 space-y-2.5 shrink-0">
-                <div className="flex flex-wrap gap-1.5">
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap">
                   {QUICK_PROMPTS.map((q) => (
                     <button
                       key={q}
                       type="button"
                       disabled={chatBusy}
                       onClick={() => void handleSendChat(q)}
-                      className="px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800/90 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 hover:text-emerald-800 dark:hover:text-emerald-300 text-[11px] font-medium text-slate-600 dark:text-slate-300 transition-colors cursor-pointer disabled:opacity-50"
+                      className="px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800/90 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 hover:text-emerald-800 dark:hover:text-emerald-300 text-[11px] font-medium text-slate-600 dark:text-slate-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
                     >
                       {q}
                     </button>
@@ -1213,9 +1214,9 @@ export default function PublicBookingPage({ publicCode }: PublicBookingPageProps
               <button
                 type="submit"
                 disabled={bookingBusy || availableDays.length === 0 || !selectedTime}
-                className="w-full h-11 rounded-xl bg-[#10B981] hover:bg-emerald-600 dark:hover:bg-emerald-400 active:scale-[0.99] text-white dark:text-slate-950 text-xs font-bold inline-flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50 shadow-sm shadow-emerald-600/20"
+                className="w-full min-h-11 py-2.5 px-4 rounded-xl bg-[#10B981] hover:bg-emerald-600 dark:hover:bg-emerald-400 active:scale-[0.99] text-white dark:text-slate-950 text-xs font-bold inline-flex items-center justify-center gap-2 text-center transition-all cursor-pointer disabled:opacity-50 shadow-sm shadow-emerald-600/20"
               >
-                <CalendarCheck2 className="w-4 h-4" aria-hidden="true" />
+                <CalendarCheck2 className="w-4 h-4 shrink-0" aria-hidden="true" />
                 {bookingBusy
                   ? 'Randevunuz Onaylanıyor...'
                   : activeDay && selectedTime

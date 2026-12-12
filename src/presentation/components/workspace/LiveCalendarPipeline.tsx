@@ -170,7 +170,7 @@ export const LiveCalendarPipeline = memo(function LiveCalendarPipeline({
           <div
             role="group"
             aria-label="Takvim görünümü"
-            className="inline-flex items-center p-0.5 bg-slate-100 dark:bg-slate-900 rounded-lg border border-slate-200/60 dark:border-slate-800 shrink-0"
+            className="inline-flex items-center p-0.5 bg-slate-100 dark:bg-slate-900 rounded-lg border border-slate-200/60 dark:border-slate-800 shrink-0 max-w-full overflow-x-auto no-scrollbar"
           >
             {upcomingDates.slice(0, 2).map((d, idx) => {
               const countForDay = bookings.filter(
@@ -266,7 +266,7 @@ export const LiveCalendarPipeline = memo(function LiveCalendarPipeline({
                             : 'bg-emerald-50/50 dark:bg-emerald-500/10 border-emerald-200/80 dark:border-emerald-500/25 hover:border-emerald-300 dark:hover:border-emerald-400/50 hover:shadow-xs'
                         )}
                       >
-                        <div className="flex items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
                           <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-950 dark:text-emerald-200 tabular-nums">
                             <CalendarCheck2
                               className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0"

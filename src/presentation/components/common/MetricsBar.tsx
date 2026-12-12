@@ -30,7 +30,7 @@ export const MetricsBar = memo(function MetricsBar({
       {items.map((item) => (
         <div
           key={item.id}
-          className="px-4 sm:px-5 py-3.5 sm:py-4 space-y-1 min-w-0 hover:bg-slate-50/75 dark:hover:bg-slate-900/45 transition-colors"
+          className="px-3.5 sm:px-5 py-3 sm:py-4 space-y-1 min-w-0 hover:bg-slate-50/75 dark:hover:bg-slate-900/45 transition-colors"
         >
           <p className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 truncate flex items-center gap-1.5">
             {item.accent === 'emerald' && (
@@ -44,7 +44,7 @@ export const MetricsBar = memo(function MetricsBar({
           <p
             data-testid={item.testId}
             className={cn(
-              'text-xl sm:text-[26px] leading-tight font-bold tracking-tight font-display tabular-nums',
+              'text-lg sm:text-[26px] leading-tight font-bold tracking-tight font-display tabular-nums',
               item.accent === 'emerald'
                 ? 'text-emerald-700 dark:text-emerald-400'
                 : item.accent === 'amber'

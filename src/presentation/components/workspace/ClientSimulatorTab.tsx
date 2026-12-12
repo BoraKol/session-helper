@@ -188,7 +188,7 @@ export default function ClientSimulatorTab({
     <div className="flex flex-col lg:flex-row items-stretch gap-5 lg:gap-7">
       {/* LEFT COLUMN: Scenario Pills + Responsive WhatsApp Simulator */}
       <div className="w-full lg:w-[42%] flex flex-col items-center shrink-0">
-        <div className="w-full max-w-[396px] flex items-center justify-between gap-2 mb-1.5 px-0.5">
+        <div className="w-full max-w-[396px] flex flex-wrap items-center justify-between gap-x-2 gap-y-1 mb-1.5 px-0.5">
           <div className="inline-flex items-center gap-1.5 min-w-0">
             <span className="text-xs font-semibold text-[#0F172A] dark:text-slate-100 truncate">
               WhatsApp Sohbet Simülatörü
@@ -250,7 +250,7 @@ export default function ClientSimulatorTab({
             aria-label="WhatsApp Simülatörü"
             className="rounded-2xl sm:rounded-[44px] sm:bg-gradient-to-b sm:from-slate-800 sm:via-[#0F172A] sm:to-slate-900 sm:p-[9px] shadow-xl sm:shadow-[0_24px_60px_-15px_rgba(15,23,42,0.3)] dark:sm:shadow-[0_24px_60px_-15px_rgba(0,0,0,0.65)] ring-1 ring-slate-200 dark:ring-slate-700/80"
           >
-            <div className="rounded-2xl sm:rounded-[35px] overflow-hidden bg-white dark:bg-[#0B141A] flex flex-col h-[500px] sm:h-[550px] lg:h-[572px] ring-1 ring-white/10">
+            <div className="rounded-2xl sm:rounded-[35px] overflow-hidden bg-white dark:bg-[#0B141A] flex flex-col h-[min(520px,72dvh)] sm:h-[550px] lg:h-[572px] ring-1 ring-white/10">
               {/* iOS Status Bar (visible sm+) */}
               <div className="hidden sm:flex bg-[#075E54] text-white px-5 pt-2.5 pb-1.5 items-center justify-between text-[11px] font-semibold select-none shrink-0">
                 <span className="tabular-nums tracking-tight w-12">09:41</span>

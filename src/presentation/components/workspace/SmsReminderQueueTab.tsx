@@ -333,7 +333,7 @@ export default function SmsReminderQueueTab({
             </h1>
             <span
               title="Telefonla Gönder gerçek SMS uygulamanızı hazır metinle açar; panel içi toplu gönderim simülasyon kaydı oluşturur."
-              className="px-1.5 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/80 dark:border-emerald-500/30 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap"
+              className="px-1.5 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/80 dark:border-emerald-500/30 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 sm:whitespace-nowrap"
             >
               Telefonla Gerçek · Panelde Simülasyon
             </span>
@@ -586,7 +586,7 @@ export default function SmsReminderQueueTab({
                         </p>
                       </button>
 
-                      <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+                      <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2.5 sm:gap-3 shrink-0">
                         <span
                           className={cn(
                             'inline-flex items-center gap-1 text-xs font-semibold whitespace-nowrap',
@@ -795,17 +795,17 @@ export default function SmsReminderQueueTab({
                   )}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 pt-1">
+                <div className="grid grid-cols-1 min-[380px]:grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 pt-1">
                   <a
                     href={buildNativeSmsUri(
                       activeMessageBody,
                       selectedItem.booking.localClientPhone
                     )}
                     title="Telefonunuzun gerçek SMS uygulamasını bu hazır metinle açar"
-                    className="flex-1 min-w-[140px] h-10 px-3.5 rounded-xl bg-[#0F172A] hover:bg-slate-800 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-sm transition-colors shrink-0"
+                    className="sm:flex-1 sm:min-w-[140px] h-10 px-3 sm:px-3.5 rounded-xl bg-[#0F172A] hover:bg-slate-800 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-sm transition-colors shrink-0 whitespace-nowrap"
                   >
                     Gerçek SMS Aç
-                    <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                    <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   </a>
 
                   <a
@@ -816,15 +816,15 @@ export default function SmsReminderQueueTab({
                     target="_blank"
                     rel="noopener noreferrer"
                     title="WhatsApp uygulamasını bu hatırlatma metniyle açar"
-                    className="h-10 px-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 border border-emerald-200 dark:border-emerald-500/35 text-emerald-800 dark:text-emerald-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors shrink-0"
+                    className="h-10 px-3 sm:px-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 border border-emerald-200 dark:border-emerald-500/35 text-emerald-800 dark:text-emerald-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors shrink-0 whitespace-nowrap"
                   >
                     WhatsApp’la Gönder
-                    <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                    <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
                   </a>
 
                   {selectedItem.stage === 'dispatched' ? (
-                    <div className="h-10 px-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 tabular-nums">
-                      <CheckCheck className="w-4 h-4" aria-hidden="true" />
+                    <div className="h-10 px-3 sm:px-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 tabular-nums whitespace-nowrap">
+                      <CheckCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
                       İletildi İşaretli
                     </div>
                   ) : (
@@ -837,9 +837,9 @@ export default function SmsReminderQueueTab({
                       }
                       onClick={() => void handleDispatchSingle(selectedItem)}
                       title="Gerçek operatör SMS'i göndermez; kuyruk akışını test etmek için gönderildi olarak işaretler"
-                      className="h-10 px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed shrink-0"
+                      className="h-10 px-3 sm:px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed shrink-0 whitespace-nowrap"
                     >
-                      <Send className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                      <Send className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
                       Gönderildi İşaretle
                     </button>
                   )}
@@ -853,7 +853,7 @@ export default function SmsReminderQueueTab({
                         'SMS metni'
                       )
                     }
-                    className="h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                    className="h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
                   >
                     {copiedId === selectedItem.reminderId ? (
                       <>

@@ -111,7 +111,7 @@ const ClinicSwitcherDropdown = memo(function ClinicSwitcherDropdown({
     : 'Klinik Seçin';
 
   return (
-    <div ref={containerRef} className="relative">
+    <div ref={containerRef} className="relative min-w-0">
       <button
         type="button"
         disabled={busy}
@@ -120,7 +120,7 @@ const ClinicSwitcherDropdown = memo(function ClinicSwitcherDropdown({
         aria-label="Aktif klinik veya şablon değiştir"
         onClick={() => setOpen((v) => !v)}
         className={cn(
-          'h-9 pl-2.5 pr-2 rounded-xl border inline-flex items-center gap-2 text-xs font-semibold transition-all cursor-pointer disabled:opacity-60 max-w-[175px] sm:max-w-[220px]',
+          'h-9 pl-2 sm:pl-2.5 pr-2 rounded-xl border inline-flex items-center gap-1.5 sm:gap-2 text-xs font-semibold transition-all cursor-pointer disabled:opacity-60 max-w-[144px] min-[400px]:max-w-[180px] sm:max-w-[210px] xl:max-w-[224px]',
           open
             ? 'bg-white dark:bg-slate-800 border-emerald-500/70 dark:border-emerald-400/70 text-[#0F172A] dark:text-slate-50 shadow-sm ring-2 ring-emerald-500/15'
             : 'bg-slate-50/90 dark:bg-slate-900 border-slate-200/90 dark:border-slate-700/80 text-[#0F172A] dark:text-slate-100 hover:bg-white dark:hover:bg-slate-800/90 hover:border-slate-300 dark:hover:border-slate-700'
@@ -151,7 +151,7 @@ const ClinicSwitcherDropdown = memo(function ClinicSwitcherDropdown({
         <div
           role="listbox"
           aria-label="Klinikler ve sektör şablonları"
-          className="absolute left-0 mt-2 w-[268px] sm:w-[290px] rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200/90 dark:border-slate-800 shadow-2xl shadow-slate-950/15 dark:shadow-black/60 overflow-hidden z-50 animate-enter"
+          className="fixed left-3 right-3 top-16 sm:absolute sm:left-0 sm:right-auto sm:top-auto sm:mt-2 sm:w-[290px] rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200/90 dark:border-slate-800 shadow-2xl shadow-slate-950/15 dark:shadow-black/60 overflow-hidden z-50 animate-enter"
         >
           {savedProfiles.length > 0 && (
             <div className="p-2 border-b border-slate-100 dark:border-slate-800">
@@ -346,7 +346,7 @@ export const WorkspaceHeader = memo(function WorkspaceHeader({
             <nav
               aria-label="Görünüm seçimi"
               role="tablist"
-              className="hidden lg:inline-flex items-center p-1 rounded-xl bg-slate-100/90 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800"
+              className="hidden xl:inline-flex items-center p-1 rounded-xl bg-slate-100/90 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800"
             >
               {VIEW_TABS.map((tab) => {
                 const selected = activeTab === tab.id;
@@ -455,7 +455,7 @@ export const WorkspaceHeader = memo(function WorkspaceHeader({
       </header>
 
       {/* Compact Mobile & Tablet Navigation Bar */}
-      <div className="lg:hidden bg-white/90 dark:bg-[#0B1222]/90 border-b border-slate-200/70 dark:border-slate-800 px-3.5 sm:px-6 py-2">
+      <div className="xl:hidden bg-white/90 dark:bg-[#0B1222]/90 border-b border-slate-200/70 dark:border-slate-800 px-3.5 sm:px-6 py-2">
         <div
           role="tablist"
           aria-label="Mobil görünüm seçimi"

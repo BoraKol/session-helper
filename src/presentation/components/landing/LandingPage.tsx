@@ -227,10 +227,10 @@ export function LandingPage({ onOpenAuth, onEnterDemo }: LandingPageProps) {
             : 'bg-white/80 dark:bg-[#070D19]/85 border-slate-200/60 dark:border-slate-800/70'
         )}
       >
-        <div className="max-w-[1200px] mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-3 sm:gap-8">
+        <div className="max-w-[1200px] mx-auto px-3 sm:px-8 h-16 flex items-center justify-between gap-2 sm:gap-8">
           <a
             href="#top"
-            className="inline-flex items-center gap-2.5 text-base sm:text-lg font-bold tracking-tight text-[#0F172A] dark:text-slate-50 font-display whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2 sm:gap-2.5 text-[15px] sm:text-lg font-bold tracking-tight text-[#0F172A] dark:text-slate-50 font-display whitespace-nowrap shrink-0"
           >
             <BrandMark size="sm" />
             Session Helper
@@ -260,8 +260,10 @@ export function LandingPage({ onOpenAuth, onEnterDemo }: LandingPageProps) {
             })}
           </nav>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <ThemeToggle variant="compact" />
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <span className="hidden min-[380px]:inline-flex">
+              <ThemeToggle variant="compact" />
+            </span>
             <button
               type="button"
               onClick={() => onOpenAuth('login')}
@@ -272,7 +274,7 @@ export function LandingPage({ onOpenAuth, onEnterDemo }: LandingPageProps) {
             <button
               type="button"
               onClick={onEnterDemo}
-              className="px-3.5 sm:px-4 py-2 rounded-lg bg-[#0F172A] hover:bg-slate-800 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-3 sm:px-4 py-2 rounded-lg bg-[#0F172A] hover:bg-slate-800 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               Ücretsiz Dene
             </button>
@@ -307,6 +309,12 @@ export function LandingPage({ onOpenAuth, onEnterDemo }: LandingPageProps) {
                 {item.label}
               </a>
             ))}
+            <div className="mt-2 flex items-center justify-between gap-2 pt-1 min-[380px]:hidden">
+              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                Görünüm teması
+              </span>
+              <ThemeToggle variant="segmented" />
+            </div>
             <button
               type="button"
               onClick={() => {
@@ -466,7 +474,7 @@ export function LandingPage({ onOpenAuth, onEnterDemo }: LandingPageProps) {
                         onMouseEnter={() => setHoveredSlot(slot.time)}
                         onClick={() => setHoveredSlot(slot.time)}
                         className={cn(
-                          'text-left rounded-xl border p-3 transition-all duration-150 cursor-pointer',
+                          'text-left rounded-xl border p-3 transition-all duration-150 cursor-pointer last:col-span-2 sm:last:col-span-1',
                           slot.state === 'booked'
                             ? active
                               ? 'bg-emerald-50 dark:bg-emerald-500/20 border-emerald-400 shadow-xs'
@@ -733,7 +741,7 @@ export function LandingPage({ onOpenAuth, onEnterDemo }: LandingPageProps) {
                 <div
                   role="tablist"
                   aria-label="Gizlilik görünümü"
-                  className="inline-flex items-center gap-1 p-1 rounded-xl bg-white/10 border border-white/10 self-start shrink-0"
+                  className="inline-flex items-center gap-1 p-1 rounded-xl bg-white/10 border border-white/10 self-start shrink-0 max-w-full overflow-x-auto no-scrollbar"
                 >
                   {(
                     [
@@ -1066,7 +1074,7 @@ export function LandingPage({ onOpenAuth, onEnterDemo }: LandingPageProps) {
                     <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
                       Önerilen saatlerden birini seçin
                     </p>
-                    <div className="grid grid-cols-2 gap-2.5">
+                    <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
                       {(
                         [
                           { id: 'primary', range: dynamicPrimaryRange },

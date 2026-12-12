@@ -848,7 +848,7 @@ export default function SetupWizardTab({
                     asistanda otomatik gizlenir
                   </span>
                 </div>
-                <div className="inline-flex items-center gap-1">
+                <div className="flex flex-wrap items-center gap-1">
                   {[
                     { label: 'Hafta İçi', days: [1, 2, 3, 4, 5] },
                     { label: 'Pzt–Cmt', days: [1, 2, 3, 4, 5, 6] },
@@ -858,7 +858,7 @@ export default function SetupWizardTab({
                       key={preset.label}
                       type="button"
                       onClick={() => applyWorkingDaysPreset(preset.days)}
-                      className="px-2 py-1 rounded-lg text-[10.5px] font-medium bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-emerald-400 hover:text-emerald-700 dark:hover:text-emerald-300 transition-colors cursor-pointer"
+                      className="px-2 py-1 rounded-lg text-[10.5px] font-medium bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-emerald-400 hover:text-emerald-700 dark:hover:text-emerald-300 transition-colors cursor-pointer whitespace-nowrap"
                     >
                       {preset.label}
                     </button>
@@ -869,7 +869,7 @@ export default function SetupWizardTab({
               <div
                 role="group"
                 aria-label="Haftalık çalışma günleri"
-                className="grid grid-cols-7 gap-1.5"
+                className="grid grid-cols-4 sm:grid-cols-7 gap-1.5"
               >
                 {WEEKDAY_ORDER_TR.map((dayNum) => {
                   const isOpen = activeWorkingDays.includes(dayNum);
@@ -1293,12 +1293,12 @@ export default function SetupWizardTab({
                 görsün ve randevu alsın.
               </p>
 
-              <div className="inline-flex items-center gap-1 p-1 mt-2.5 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800">
+              <div className="grid grid-cols-2 sm:inline-flex w-full sm:w-auto items-center gap-1 p-1 mt-2.5 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setQrTarget('public')}
                   className={cn(
-                    'px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer',
+                    'px-2.5 py-1.5 sm:py-1 rounded-lg text-[11px] font-semibold text-center leading-tight transition-colors cursor-pointer',
                     qrTarget === 'public'
                       ? 'bg-white dark:bg-slate-800 text-emerald-700 dark:text-emerald-300 shadow-xs'
                       : 'text-slate-500 dark:text-slate-400 hover:text-slate-800'
@@ -1310,7 +1310,7 @@ export default function SetupWizardTab({
                   type="button"
                   onClick={() => setQrTarget('whatsapp')}
                   className={cn(
-                    'px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer',
+                    'px-2.5 py-1.5 sm:py-1 rounded-lg text-[11px] font-semibold text-center leading-tight transition-colors cursor-pointer',
                     qrTarget === 'whatsapp'
                       ? 'bg-white dark:bg-slate-800 text-emerald-700 dark:text-emerald-300 shadow-xs'
                       : 'text-slate-500 dark:text-slate-400 hover:text-slate-800'
@@ -1479,9 +1479,9 @@ export default function SetupWizardTab({
               ].map((item) => (
                 <div
                   key={item.id}
-                  className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200/60 dark:border-slate-800"
+                  className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-x-2 gap-y-1.5 px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200/60 dark:border-slate-800"
                 >
-                  <span className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate">
+                  <span className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate min-w-0">
                     {item.title}
                   </span>
                   <div className="flex items-center gap-3 shrink-0">
@@ -1527,7 +1527,7 @@ export default function SetupWizardTab({
           </div>
 
           <div className="pt-5 space-y-3">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5">
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
                   <h2 className="text-sm font-semibold text-[#0F172A] dark:text-slate-100">
@@ -1560,7 +1560,7 @@ export default function SetupWizardTab({
               </button>
             </div>
 
-            <div className="flex items-center justify-between gap-2 pt-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setShowWidgetCode((v) => !v)}

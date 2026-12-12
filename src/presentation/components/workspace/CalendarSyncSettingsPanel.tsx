@@ -166,7 +166,7 @@ export function CalendarSyncSettingsPanel({
             )}
             target="_blank"
             rel="noopener noreferrer"
-            className="h-10 px-4 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-xs font-semibold inline-flex items-center justify-center gap-2 shadow-xs transition-colors whitespace-nowrap shrink-0 self-start lg:self-auto"
+            className="w-full sm:w-auto min-h-10 py-2 px-4 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-xs font-semibold inline-flex items-center justify-center gap-2 shadow-xs transition-colors sm:whitespace-nowrap shrink-0 self-start lg:self-auto text-center"
           >
             Son Randevuyu Google Takvim’de Aç
             <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
@@ -236,8 +236,8 @@ export function CalendarSyncSettingsPanel({
           </div>
 
           <div className="divide-y divide-slate-100 dark:divide-slate-800 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/70">
-            <div className="px-4 py-3 flex items-center justify-between gap-4">
-              <div>
+            <div className="px-4 py-3 flex items-center justify-between gap-3 sm:gap-4">
+              <div className="min-w-0">
                 <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
                   Onaylı Randevular için Otomatik Davet Hazırla
                 </div>
@@ -255,8 +255,8 @@ export function CalendarSyncSettingsPanel({
               />
             </div>
 
-            <div className="px-4 py-3 flex items-center justify-between gap-4">
-              <div>
+            <div className="px-4 py-3 flex items-center justify-between gap-3 sm:gap-4">
+              <div className="min-w-0">
                 <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
                   Online Görüşme Bağlantısını Etkinliğe Ekle
                 </div>

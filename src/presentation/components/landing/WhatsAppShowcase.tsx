@@ -348,7 +348,7 @@ export function WhatsAppShowcase({
               ) : (
                 <>
                   <Play className="w-3 h-3 fill-current" aria-hidden="true" />
-                  <span className="hidden xs:inline sm:inline">Canlı Oynat</span>
+                  <span className="hidden sm:inline">Canlı Oynat</span>
                   <span className="sm:hidden">Oynat</span>
                 </>
               )}
@@ -390,7 +390,7 @@ export function WhatsAppShowcase({
           }
           className={cn(
             'wa-dark-canvas wa-dark-scroll overflow-y-auto px-3.5 sm:px-6 py-3.5 space-y-2.5 flex-1',
-            expanded ? 'min-h-0' : 'h-[340px] sm:h-[375px]'
+            expanded ? 'min-h-0' : 'h-[min(360px,56dvh)] sm:h-[375px]'
           )}
         >
           <div className="flex justify-center pb-1">

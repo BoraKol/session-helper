@@ -322,7 +322,7 @@ export default function PractitionerDashboardTab({
             <div
               role="group"
               aria-label="Görüşme türü"
-              className="inline-flex items-center p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200/60 dark:border-slate-800 rounded-xl shrink-0 self-start sm:self-auto"
+              className="inline-flex items-center p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200/60 dark:border-slate-800 rounded-xl shrink-0 self-start sm:self-auto max-w-full overflow-x-auto no-scrollbar"
             >
               {(
                 [
@@ -422,7 +422,7 @@ export default function PractitionerDashboardTab({
                         </p>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-3 shrink-0">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 shrink-0">
                         <button
                           type="button"
                           onClick={() =>
@@ -562,7 +562,7 @@ export default function PractitionerDashboardTab({
           className="lg:col-span-5 bg-white dark:bg-[#0F172A] border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-xl shadow-slate-900/[0.04] dark:shadow-black/40 p-4 sm:p-6 divide-y divide-slate-100 dark:divide-slate-800 space-y-6 scroll-mt-20"
         >
           <div className="space-y-4">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-base font-semibold tracking-tight text-[#0F172A] dark:text-slate-50">
                   Canlı Sohbet Devralma

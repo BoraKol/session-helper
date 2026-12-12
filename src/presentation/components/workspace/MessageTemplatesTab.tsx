@@ -425,7 +425,7 @@ export default function MessageTemplatesTab({
                   onChange={(e) =>
                     updateSelected({ timingHours: Number(e.target.value) })
                   }
-                  className="h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer"
+                  className="w-full sm:w-auto h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer"
                 >
                   {REMINDER_TIMING_OPTIONS.map((opt) => (
                     <option key={opt.hours} value={opt.hours}>
@@ -438,7 +438,7 @@ export default function MessageTemplatesTab({
           </div>
 
           <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
               <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                 Dinamik Alan Ekle
               </span>

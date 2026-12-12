@@ -25,6 +25,10 @@
     background-color: #070d19;
   }
 
+  body {
+    overflow-x: clip;
+  }
+
   ::selection {
     background-color: rgba(16, 185, 129, 0.18);
     color: #0f172a;
