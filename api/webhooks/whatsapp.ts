@@ -76,7 +76,7 @@ async function sendWhatsAppTextReply(params: {
 
 function buildDefaultFreeServiceReply(userText: string): string {
   if (containsSensitiveMedicalTerms(userText)) {
-    return 'KVKK gereği WhatsApp üzerinden sağlık, tanı, ilaç veya tahlil detayları işlenmemektedir. Bu konuları seans sırasında uzmanınızla paylaşabilirsiniz. Randevu planlamak için uygun gün ve saat tercihinizi yazabilirsiniz.';
+    return 'Gizliliğiniz gereği WhatsApp üzerinden sağlık, tanı, ilaç veya tahlil detayları işlenmemektedir. Bu konuları seans sırasında uzmanınızla paylaşabilirsiniz. Randevu planlamak için uygun gün ve saat tercihinizi yazabilirsiniz.';
   }
   return 'Merhaba! Mesajınız bize ulaştı. Randevu planlamak için tercih ettiğiniz gün, saat aralığı (sabah/öğleden sonra) ve görüşme türünü (Online / Yüz Yüze) yazabilirsiniz.';
 }

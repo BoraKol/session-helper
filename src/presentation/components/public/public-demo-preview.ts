@@ -88,9 +88,7 @@ export function saveDemoPublicPreview(
       workStart: config.workStart || '09:00',
       workEnd: config.workEnd || '18:00',
       bufferMinutes: config.bufferMinutes ?? 15,
-      greetingMessage:
-        config.greetingMessage ||
-        `Merhaba! Ben ${config.assistantName || 'Mira'}, ${config.businessName} 7/24 Randevu ve Bilgi Asistanıyım. Hizmetlerimiz, çalışma saatlerimiz veya müsait randevular hakkında sorabilir, hemen randevu alabilirsiniz.`,
+      greetingMessage: `Merhaba! Ben ${config.assistantName || 'Mira'}, ${config.businessName.trim() || 'Kliniğimiz'} 7/24 Randevu ve Bilgi Asistanıyım. Hizmetlerimiz, çalışma saatlerimiz veya müsait randevular hakkında sorabilir, sağdaki formdan saniyeler içinde yerinizi ayırtabilirsiniz.`,
       services: config.services.map((s) => ({
         id: s.id,
         name: s.name,
@@ -164,7 +162,7 @@ export function buildLocalDemoChatReply(
   if (detectSensitiveMedicalContent(userMessage).detected) {
     return {
       replyText:
-        'KVKK ve gizlilik kurallarımız gereği sohbet üzerinden sağlık durumu, tanı, ilaç veya tahlil bilgisi paylaşılmamaktadır. Bu detayları görüşmeniz sırasında uzmanınızla paylaşabilirsiniz. Randevu planlamak için uygun gün ve saat seçebilirsiniz.',
+        'Gizliliğiniz gereği sohbet üzerinden sağlık durumu, tanı, ilaç veya tahlil bilgisi paylaşılmamaktadır. Bu detayları görüşmeniz sırasında uzmanınızla paylaşabilirsiniz. Randevu planlamak için uygun gün ve saat seçebilirsiniz.',
       suggestedDate: null,
       suggestedTime: null,
       medicalGuardTriggered: true,

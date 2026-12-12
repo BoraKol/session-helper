@@ -71,6 +71,10 @@ const QUICK_PROMPTS = [
   'Online görüşme yapabilir miyim?',
 ];
 
+function stripMarkdownBold(text: string): string {
+  return text.replace(/\*\*(.+?)\*\*/g, '$1');
+}
+
 export default function PublicBookingPage({ publicCode }: PublicBookingPageProps) {
   const [data, setData] = useState<PublicClinicResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -381,7 +385,7 @@ export default function PublicBookingPage({ publicCode }: PublicBookingPageProps
       return;
     }
     if (!kvkkConsent) {
-      setBookingError('Devam etmek için KVKK aydınlatma ve açık rıza onayını işaretleyin.');
+      setBookingError('Devam etmek için gizlilik ve iletişim onay kutusunu işaretleyin.');
       return;
     }
 
@@ -782,7 +786,7 @@ export default function PublicBookingPage({ publicCode }: PublicBookingPageProps
                     </p>
                     <p className="text-[10.5px] text-emerald-100/90 flex items-center gap-1">
                       <span className="w-1.5 h-1.5 rounded-full bg-[#25D366]" />
-                      7/24 Anında Yanıt · KVKK Korumalı
+                      7/24 Anında Yanıt · Çevrimiçi
                     </p>
                   </div>
                 </div>
@@ -809,7 +813,7 @@ export default function PublicBookingPage({ publicCode }: PublicBookingPageProps
                             : 'bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-slate-800 dark:text-slate-100 rounded-bl-sm'
                       )}
                     >
-                      {msg.text}
+                      {stripMarkdownBold(msg.text)}
                     </div>
                     {msg.sender === 'assistant' &&
                       msg.suggestedDate &&
@@ -900,7 +904,7 @@ export default function PublicBookingPage({ publicCode }: PublicBookingPageProps
                 </div>
                 <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
                   <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                  KVKK Uyumlu
+                  Anında Onay
                 </span>
               </div>
 
@@ -1135,9 +1139,9 @@ export default function PublicBookingPage({ publicCode }: PublicBookingPageProps
                     className="mt-0.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
                   />
                   <span className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
-                    <strong>KVKK Aydınlatma ve Açık Rıza:</strong> İletişim
+                    <strong>Gizlilik ve İletişim Onayı:</strong> İletişim
                     bilgilerimin yalnızca randevu oluşturma ve hatırlatma amacıyla
-                    işlenmesini onaylıyorum; bu formda sağlık veya tanı verisi
+                    kullanılmasını onaylıyorum; bu formda sağlık veya tanı detayı
                     paylaşmıyorum.
                   </span>
                 </label>

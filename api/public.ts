@@ -298,7 +298,7 @@ export async function POST(request: Request): Promise<Response> {
 
       if (body.kvkkConsent !== true) {
         return errorResponse(
-          'Randevu oluşturabilmek için KVKK aydınlatma ve açık rıza onayını işaretlemeniz gerekir.',
+          'Randevu oluşturabilmek için gizlilik ve iletişim onayını işaretlemeniz gerekir.',
           400,
           'CONSENT_REQUIRED'
         );
@@ -346,7 +346,7 @@ export async function POST(request: Request): Promise<Response> {
           if (typeof v === 'string' && v.trim()) {
             if (containsSensitiveMedicalTerms(v)) {
               return errorResponse(
-                'KVKK gereği ön görüşme notlarında tanı, ilaç veya tıbbi bilgi paylaşılmamalıdır.',
+                'Gizliliğiniz gereği ön görüşme notlarında tanı, ilaç veya tıbbi detay paylaşılmamalıdır.',
                 400,
                 'MEDICAL_GUARD'
               );

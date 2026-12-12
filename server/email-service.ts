@@ -150,7 +150,7 @@ export async function sendAppointmentReminderEmail(params: {
        <div style="margin-top:4px;"><strong>Tarih &amp; Saat:</strong> ${safeDate} · ${safeTime}</div>
      </div>
      ${linkBlock}
-     <p style="font-size:12px;color:#64748b;">KVKK gereği bu hatırlatmada hiçbir sağlık veya seans detayı yer almaz. Değişiklik için kliniğinizle iletişime geçebilirsiniz.</p>`
+     <p style="font-size:12px;color:#64748b;">Gizliliğiniz gereği bu hatırlatmada hiçbir sağlık veya seans detayı yer almaz. Değişiklik için kliniğinizle iletişime geçebilirsiniz.</p>`
   );
 
   const text = `Merhaba,\n\n${params.businessName} (${params.practitionerName}) randevu hatırlatması:\nHizmet: ${params.serviceName} (${params.mode})\nTarih & Saat: ${params.dateLabel} · ${params.startTime}${
@@ -201,7 +201,7 @@ export async function sendBookingConfirmationEmail(params: {
        <div style="margin-top:4px;"><strong>Tarih &amp; Saat:</strong> ${safeDate} · ${safeTime}</div>
      </div>
      ${linkBlock}
-     <p style="font-size:12px;color:#64748b;">Randevunuzdan 24 saat önce otomatik hatırlatma e-postası da alacaksınız. KVKK gereği bu iletide hiçbir sağlık veya seans detayı yer almaz.</p>`
+     <p style="font-size:12px;color:#64748b;">Randevunuzdan 24 saat önce otomatik hatırlatma e-postası da alacaksınız. Gizliliğiniz gereği bu iletide hiçbir sağlık veya seans detayı yer almaz.</p>`
   );
 
   const text = `Merhaba,\n\n${params.businessName} (${params.practitionerName}) randevunuz onaylandı.\nRandevu Kodu: ${params.bookingCode}\nHizmet: ${params.serviceName} (${params.mode})\nTarih & Saat: ${params.dateLabel} · ${params.startTime}-${params.endTime}${

@@ -228,11 +228,7 @@ export function extractPublicClinicDto(
     }))
     .filter((q) => q.prompt.length > 0);
 
-  const greetingMessage =
-    typeof rawClinic.greetingMessage === 'string' &&
-    rawClinic.greetingMessage.trim()
-      ? rawClinic.greetingMessage.trim()
-      : `Merhaba! Ben ${assistantName}, ${businessName} 7/24 Randevu ve Bilgi Asistanıyım. Hizmetlerimiz, çalışma saatlerimiz veya müsait randevular hakkında sorabilir, yan panelden hemen randevu oluşturabilirsiniz.`;
+  const greetingMessage = `Merhaba! Ben ${assistantName}, ${businessName} 7/24 Randevu ve Bilgi Asistanıyım. Hizmetlerimiz, çalışma saatlerimiz veya müsait randevular hakkında bana sorabilir, sağdaki formdan saniyeler içinde yerinizi ayırtabilirsiniz.`;
 
   return {
     publicCode,
@@ -357,7 +353,7 @@ export function buildDeterministicPublicReply(params: {
   if (containsSensitiveMedicalTerms(userMessage)) {
     return {
       replyText:
-        'KVKK ve gizlilik politikamız gereği bu sohbet üzerinden sağlık durumu, tanı, ilaç veya tahlil bilgisi paylaşılmamaktadır. Bu detayları görüşmeniz sırasında doğrudan uzmanınızla paylaşabilirsiniz. Randevu planlamak için uygun gün ve saat seçebilirsiniz.',
+        'Gizliliğiniz gereği bu sohbet üzerinden sağlık durumu, tanı, ilaç veya tahlil bilgisi paylaşılmamaktadır. Bu detayları görüşmeniz sırasında doğrudan uzmanınızla paylaşabilirsiniz. Randevu planlamak için uygun gün ve saat seçebilirsiniz.',
       suggestedDate: null,
       suggestedTime: null,
       suggestedService: null,
