@@ -7,7 +7,22 @@ import type {
   VoiceNoteSample,
 } from '../entities';
 import { sanitizeCalendarSyncSettings } from './calendar-sync-service';
-import { validateIntakeQuestionNonMedical } from './privacy-guard';
+import {
+  normalizeWhatsAppPhone,
+  validateIntakeQuestionNonMedical,
+} from './privacy-guard';
+
+const LEGACY_PLACEHOLDER_PHONES = new Set([
+  '905321004500',
+  '905332008800',
+  '905353007700',
+  '905364009900',
+]);
+
+export function isLegacyPlaceholderWhatsAppPhone(phone: string): boolean {
+  const normalized = normalizeWhatsAppPhone(phone, '');
+  return Boolean(normalized && LEGACY_PLACEHOLDER_PHONES.has(normalized));
+}
 import {
   getDefaultReminderTemplates,
   sanitizeReminderTemplates,
@@ -93,7 +108,7 @@ export const SECTOR_TEMPLATES: Record<SectorKey, BusinessConfig> = {
     assistantInitials: 'LM',
     greetingMessage:
       'Merhaba! Ben **Lumina**, dijital randevu asistanınızım. 🌿 Size en uygun seans saatini planlamak için buradayım. Gizliliğiniz için sohbetimiz yalnızca randevu amaçlıdır; lütfen sağlık veya tanı detayı paylaşmayın. Başlamak için **Onaylıyorum** yazabilir, dilediğiniz an **Verilerimi sil** diyerek kayıtlarınızı silebilirsiniz.',
-    whatsappPhone: '905321004500',
+    whatsappPhone: '',
     workStart: '09:30',
     workEnd: '20:30',
     bufferMinutes: 15,
@@ -134,7 +149,7 @@ export const SECTOR_TEMPLATES: Record<SectorKey, BusinessConfig> = {
     assistantInitials: 'RT',
     greetingMessage:
       'Merhaba! Ben **Ritim**, dijital beslenme asistanınızım. 🌿 Size en uygun görüşme saatini planlamak için buradayım. Gizliliğiniz için sohbetimiz yalnızca randevu amaçlıdır; lütfen tahlil veya sağlık detayı paylaşmayın. Başlamak için **Onaylıyorum** yazabilir, dilediğiniz an **Verilerimi sil** diyerek kayıtlarınızı silebilirsiniz.',
-    whatsappPhone: '905332008800',
+    whatsappPhone: '',
     workStart: '09:00',
     workEnd: '21:00',
     bufferMinutes: 15,
@@ -181,7 +196,7 @@ export const SECTOR_TEMPLATES: Record<SectorKey, BusinessConfig> = {
     assistantInitials: 'KN',
     greetingMessage:
       'Merhaba! Ben **Kine**, dijital fizyoterapi asistanınızım. 🌿 Size en uygun seans saatini planlamak için buradayım. Gizliliğiniz için sohbetimiz yalnızca randevu amaçlıdır; lütfen MR/rapor veya sağlık detayı paylaşmayın. Başlamak için **Onaylıyorum** yazabilir, dilediğiniz an **Verilerimi sil** diyerek kayıtlarınızı silebilirsiniz.',
-    whatsappPhone: '905353007700',
+    whatsappPhone: '',
     workStart: '09:00',
     workEnd: '19:30',
     bufferMinutes: 15,
@@ -225,7 +240,7 @@ export const SECTOR_TEMPLATES: Record<SectorKey, BusinessConfig> = {
     assistantInitials: 'MR',
     greetingMessage:
       'Merhaba! Ben **Mira**, dijital randevu asistanınızım. 🌿 Size en uygun görüşme saatini planlamak için buradayım. Gizliliğiniz için sohbetimiz yalnızca randevu amaçlıdır; lütfen hassas sağlık detayı paylaşmayın. Başlamak için **Onaylıyorum** yazabilir, dilediğiniz an **Verilerimi sil** diyerek kayıtlarınızı silebilirsiniz.',
-    whatsappPhone: '905364009900',
+    whatsappPhone: '',
     workStart: '09:00',
     workEnd: '19:00',
     bufferMinutes: 15,
@@ -419,10 +434,10 @@ export function validateBusinessConfig(config: BusinessConfig): {
     return { valid: false, error: 'İşletme adı en az 2 karakter olmalıdır.' };
   }
   const phoneDigits = config.whatsappPhone.replace(/\D/g, '');
-  if (!/^\d{10,15}$/.test(phoneDigits)) {
+  if (phoneDigits.length > 0 && !normalizeWhatsAppPhone(phoneDigits, '')) {
     return {
       valid: false,
-      error: 'Geçerli bir uluslararası WhatsApp numarası girin (örn. 905321004500).',
+      error: 'Geçerli bir WhatsApp numarası girin (örn. 0532 000 00 00) veya boş bırakın.',
     };
   }
   if (!/^\d{2}:\d{2}$/.test(config.workStart) || !/^\d{2}:\d{2}$/.test(config.workEnd)) {
@@ -507,8 +522,11 @@ export function sanitizeBusinessConfig(
       practitionerName,
       assistantName,
     });
-  const digits = (config.whatsappPhone || '').replace(/\D/g, '');
-  const whatsappPhone = /^\d{10,15}$/.test(digits) ? digits : fallback.whatsappPhone;
+  const normalizedPhone = normalizeWhatsAppPhone(config.whatsappPhone || '', '');
+  const whatsappPhone =
+    isPreset && LEGACY_PLACEHOLDER_PHONES.has(normalizedPhone)
+      ? ''
+      : normalizedPhone;
   const workStart = /^\d{2}:\d{2}$/.test(config.workStart || '')
     ? config.workStart
     : fallback.workStart;

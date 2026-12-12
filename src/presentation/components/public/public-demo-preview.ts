@@ -84,7 +84,7 @@ export function saveDemoPublicPreview(
         config.assistantInitials?.trim() ||
         (config.assistantName?.trim() || 'MR').slice(0, 2).toLocaleUpperCase('tr-TR'),
       sector: config.sector,
-      whatsappPhone: normalizeWhatsAppPhone(config.whatsappPhone),
+      whatsappPhone: normalizeWhatsAppPhone(config.whatsappPhone, ''),
       workStart: config.workStart || '09:00',
       workEnd: config.workEnd || '18:00',
       bufferMinutes: config.bufferMinutes ?? 15,

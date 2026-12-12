@@ -185,7 +185,7 @@ export function validateIntakeQuestionNonMedical(prompt: string): {
  */
 export function normalizeWhatsAppPhone(
   raw: string,
-  fallback = '905321004500'
+  fallback = ''
 ): string {
   let digits = raw.replace(/\D/g, '');
   if (digits.startsWith('00')) {

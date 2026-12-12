@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   var script = document.currentScript;
-  var rawWa = (script && script.getAttribute('data-wa')) || '905321004500';
+  var rawWa = (script && script.getAttribute('data-wa')) || '';
   var digits = rawWa.replace(/\D/g, '');
   if (digits.indexOf('00') === 0) {
     digits = digits.slice(2);
@@ -13,7 +13,7 @@
   }
   var wa = digits.length >= 10 && digits.length <= 15 && digits.indexOf('0') !== 0
     ? digits
-    : '905321004500';
+    : '';
 
   var business = ((script && script.getAttribute('data-business')) || '').trim();
   var customUrl = ((script && script.getAttribute('data-url')) || '').trim();
@@ -24,7 +24,11 @@
   var text = business
     ? 'Merhaba ' + business + ', web sitenizden yazıyorum. Uygun randevu saatlerini öğrenebilir miyim?'
     : 'Merhaba, web sitenizden yazıyorum. Uygun randevu saatlerini öğrenebilir miyim?';
-  var url = safeCustomUrl || 'https://wa.me/' + wa + '?text=' + encodeURIComponent(text);
+  var url =
+    safeCustomUrl ||
+    (wa ? 'https://wa.me/' + wa : 'https://wa.me/') +
+      '?text=' +
+      encodeURIComponent(text);
 
   var btn = document.createElement('a');
   btn.href = url;

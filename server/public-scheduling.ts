@@ -230,6 +230,21 @@ export function extractPublicClinicDto(
 
   const greetingMessage = `Merhaba! Ben ${assistantName}, ${businessName} 7/24 Randevu ve Bilgi Asistanıyım. Hizmetlerimiz, çalışma saatlerimiz veya müsait randevular hakkında bana sorabilir, sağdaki formdan saniyeler içinde yerinizi ayırtabilirsiniz.`;
 
+  const rawWaDigits =
+    typeof rawClinic.whatsappPhone === 'string'
+      ? rawClinic.whatsappPhone.replace(/\D/g, '')
+      : '';
+  const LEGACY_DEMO_NUMBERS = new Set([
+    '905321004500',
+    '905332008800',
+    '905353007700',
+    '905364009900',
+  ]);
+  const whatsappPhone =
+    rawClinic.isPreset && LEGACY_DEMO_NUMBERS.has(rawWaDigits)
+      ? ''
+      : rawWaDigits;
+
   return {
     publicCode,
     businessName,
@@ -238,10 +253,7 @@ export function extractPublicClinicDto(
     assistantTitle,
     assistantInitials,
     sector: typeof rawClinic.sector === 'string' ? rawClinic.sector : 'custom',
-    whatsappPhone:
-      typeof rawClinic.whatsappPhone === 'string'
-        ? rawClinic.whatsappPhone.replace(/\D/g, '')
-        : '',
+    whatsappPhone,
     workStart:
       typeof rawClinic.workStart === 'string' && rawClinic.workStart
         ? rawClinic.workStart

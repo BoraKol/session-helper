@@ -735,9 +735,10 @@ export default function PublicBookingPage({ publicCode }: PublicBookingPageProps
                 </a>
               )}
 
-              {confirmed.whatsappPhone && (
+              {confirmed.whatsappPhone &&
+                normalizeWhatsAppPhone(confirmed.whatsappPhone, '') && (
                 <a
-                  href={`https://wa.me/${normalizeWhatsAppPhone(confirmed.whatsappPhone)}?text=${encodeURIComponent(
+                  href={`https://wa.me/${normalizeWhatsAppPhone(confirmed.whatsappPhone, '')}?text=${encodeURIComponent(
                     `Merhaba ${confirmed.businessName}, ${confirmed.dateLabel} saat ${confirmed.startTime} (${confirmed.serviceName}) randevumu oluşturdum. Randevu kodum: ${confirmed.bookingCode}`
                   )}`}
                   target="_blank"

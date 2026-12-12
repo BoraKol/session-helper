@@ -10,6 +10,7 @@ import {
   ExternalLink,
   Globe,
   MessageCircle,
+  Phone,
   Plus,
   Save,
   Trash2,
@@ -25,6 +26,7 @@ import type {
 } from '@/domain/entities';
 import {
   buildGreetingForConfig,
+  isLegacyPlaceholderWhatsAppPhone,
   normalizeWhatsAppPhone,
   parseMinutes,
   PRESET_ORDER,
@@ -72,7 +74,20 @@ export default function SetupWizardTab({
   onQrDownloaded,
   onNotify,
 }: SetupWizardTabProps) {
-  const [draft, setDraft] = useState<BusinessConfig>(() => structuredClone(config));
+  const cleanConfigForDraft = (src: BusinessConfig): BusinessConfig => {
+    const cloned = structuredClone(src);
+    const isPresetProfile =
+      Boolean((src as { isPreset?: boolean }).isPreset) ||
+      Boolean(src.id?.startsWith('preset-'));
+    if (isPresetProfile && isLegacyPlaceholderWhatsAppPhone(cloned.whatsappPhone)) {
+      cloned.whatsappPhone = '';
+    }
+    return cloned;
+  };
+
+  const [draft, setDraft] = useState<BusinessConfig>(() =>
+    cleanConfigForDraft(config)
+  );
   const [creatingNew, setCreatingNew] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [showWidgetCode, setShowWidgetCode] = useState(false);
@@ -81,11 +96,12 @@ export default function SetupWizardTab({
     useState<BusinessConfig | null>(null);
   const qrContainerRef = useRef<HTMLDivElement | null>(null);
   const businessInputRef = useRef<HTMLInputElement | null>(null);
+  const phoneInputRef = useRef<HTMLInputElement | null>(null);
   const focusTimerRef = useRef<number | null>(null);
   const { copiedId, copy } = useCopyFeedback(onNotify);
 
   useEffect(() => {
-    setDraft(structuredClone(config));
+    setDraft(cleanConfigForDraft(config));
     setCreatingNew(false);
   }, [config]);
 
@@ -105,7 +121,9 @@ export default function SetupWizardTab({
   }, [createProfileSignal]);
 
   const hasUnsavedChanges = useMemo(
-    () => creatingNew || JSON.stringify(draft) !== JSON.stringify(config),
+    () =>
+      creatingNew ||
+      JSON.stringify(draft) !== JSON.stringify(cleanConfigForDraft(config)),
     [creatingNew, draft, config]
   );
 
@@ -243,17 +261,18 @@ export default function SetupWizardTab({
     const cleanedPractitioner = draft.practitionerName.trim();
     const cleanedAssistant = draft.assistantName?.trim() || 'Mira';
     const rawDigits = draft.whatsappPhone.replace(/\D/g, '');
-    const normalizedPhone = normalizeWhatsAppPhone(rawDigits, '');
+    const normalizedPhone = rawDigits ? normalizeWhatsAppPhone(rawDigits, '') : '';
 
     if (cleanedBusiness.length < 2) {
       setLocalError('Lütfen en az 2 karakterlik bir klinik veya işletme adı girin.');
       businessInputRef.current?.focus();
       return;
     }
-    if (!normalizedPhone) {
+    if (rawDigits.length > 0 && !normalizedPhone) {
       setLocalError(
-        'Lütfen geçerli bir WhatsApp telefon numarası girin (örn. 05321234567 veya 905321234567).'
+        'Lütfen geçerli bir WhatsApp telefon numarası girin (örn. 0532 000 00 00) veya boş bırakın.'
       );
+      phoneInputRef.current?.focus();
       return;
     }
     if (parseMinutes(draft.workEnd, 18 * 60) <= parseMinutes(draft.workStart, 9 * 60)) {
@@ -295,9 +314,7 @@ export default function SetupWizardTab({
       draft.businessName.trim() || SECTOR_TEMPLATES[draft.sector].businessName;
     const cleanedPractitioner = draft.practitionerName.trim();
     const cleanedAssistant = draft.assistantName?.trim() || 'Mira';
-    const cleanedPhone = /^\d{10,15}$/.test(draft.whatsappPhone.trim())
-      ? draft.whatsappPhone.trim()
-      : SECTOR_TEMPLATES[draft.sector].whatsappPhone;
+    const cleanedPhone = normalizeWhatsAppPhone(draft.whatsappPhone, '');
 
     return {
       ...draft,
@@ -419,17 +436,30 @@ export default function SetupWizardTab({
     }
   }
 
-  const sanitizedPhone = normalizeWhatsAppPhone(draft.whatsappPhone);
+  const sanitizedPhone = normalizeWhatsAppPhone(draft.whatsappPhone, '');
+  const hasWhatsAppPhone = Boolean(sanitizedPhone);
   const clinicDisplayName = draft.businessName.trim() || 'Kliniğiniz';
-  const qrDeepLink = `https://wa.me/${sanitizedPhone}?text=${encodeURIComponent(
-    `Merhaba ${clinicDisplayName}, klinik QR kodundan randevu planlamak istiyorum.`
-  )}`;
-  const onlineDeepLink = `https://wa.me/${sanitizedPhone}?text=${encodeURIComponent(
-    `Merhaba ${clinicDisplayName}, web sitenizden yazıyorum. Online ön görüşme için müsait saatleri öğrenebilir miyim?`
-  )}`;
-  const missedCallDeepLink = `https://wa.me/${sanitizedPhone}?text=${encodeURIComponent(
-    `Merhaba ${clinicDisplayName}, cevapsız çağrı SMS bağlantısından ulaşıyorum. Uygun randevu saatlerini görebilir miyim?`
-  )}`;
+
+  function focusWhatsAppPhoneInput() {
+    phoneInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    window.setTimeout(() => phoneInputRef.current?.focus(), 180);
+  }
+
+  const qrDeepLink = hasWhatsAppPhone
+    ? `https://wa.me/${sanitizedPhone}?text=${encodeURIComponent(
+        `Merhaba ${clinicDisplayName}, klinik QR kodundan randevu planlamak istiyorum.`
+      )}`
+    : '';
+  const onlineDeepLink = hasWhatsAppPhone
+    ? `https://wa.me/${sanitizedPhone}?text=${encodeURIComponent(
+        `Merhaba ${clinicDisplayName}, web sitenizden yazıyorum. Online ön görüşme için müsait saatleri öğrenebilir miyim?`
+      )}`
+    : '';
+  const missedCallDeepLink = hasWhatsAppPhone
+    ? `https://wa.me/${sanitizedPhone}?text=${encodeURIComponent(
+        `Merhaba ${clinicDisplayName}, cevapsız çağrı SMS bağlantısından ulaşıyorum. Uygun randevu saatlerini görebilir miyim?`
+      )}`
+    : '';
 
   const origin =
     typeof window !== 'undefined'
@@ -452,9 +482,10 @@ export default function SetupWizardTab({
   }
 
   const safeAttrBusiness = clinicDisplayName.replace(/"/g, '&quot;');
+  const waAttr = hasWhatsAppPhone ? ` data-wa="${sanitizedPhone}"` : '';
   const widgetSnippet = livePublicCode
-    ? `<script src="${origin}/widget.js" data-business="${safeAttrBusiness}" data-url="${publicAssistantUrl}" data-wa="${sanitizedPhone}" async></script>`
-    : `<script src="${origin}/widget.js" data-business="${safeAttrBusiness}" data-wa="${sanitizedPhone}" async></script>`;
+    ? `<script src="${origin}/widget.js" data-business="${safeAttrBusiness}" data-url="${publicAssistantUrl}"${waAttr} async></script>`
+    : `<script src="${origin}/widget.js" data-business="${safeAttrBusiness}"${waAttr} async></script>`;
 
   return (
     <div className="space-y-6">
@@ -658,12 +689,15 @@ export default function SetupWizardTab({
                   htmlFor="wiz-wa-phone"
                   className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5"
                 >
-                  WhatsApp numarası
+                  WhatsApp numarası{' '}
+                  <span className="text-slate-400 font-normal">(opsiyonel)</span>
                 </label>
                 <input
+                  ref={phoneInputRef}
                   id="wiz-wa-phone"
                   type="text"
                   inputMode="numeric"
+                  placeholder="Örn. 0532 000 00 00"
                   value={draft.whatsappPhone}
                   onChange={(e) =>
                     setDraft((p) => ({
@@ -671,7 +705,7 @@ export default function SetupWizardTab({
                       whatsappPhone: e.target.value.replace(/\D/g, ''),
                     }))
                   }
-                  className="w-full h-10 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-700/80 text-sm tabular-nums text-slate-900 dark:text-slate-100 focus:outline-none focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-500"
+                  className="w-full h-10 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-700/80 text-sm tabular-nums text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-500"
                 />
               </div>
               <div>
@@ -1099,19 +1133,33 @@ export default function SetupWizardTab({
                     {draft.businessName.trim() || 'Kliniğiniz'}
                   </p>
                 </div>
-                <div
-                  ref={qrContainerRef}
-                  className="p-2.5 flex justify-center bg-white"
-                >
-                  <QRCodeCanvas
-                    value={activeQrValue}
-                    size={256}
-                    style={{ width: 124, height: 124 }}
-                    level="M"
-                    fgColor="#0F172A"
-                    bgColor="#FFFFFF"
-                  />
-                </div>
+                {qrTarget === 'whatsapp' && !hasWhatsAppPhone ? (
+                  <div className="p-3 h-[144px] flex flex-col items-center justify-center text-center gap-1.5 bg-slate-50">
+                    <div className="w-9 h-9 rounded-xl bg-slate-200/80 text-slate-500 flex items-center justify-center">
+                      <Phone className="w-4 h-4" aria-hidden="true" />
+                    </div>
+                    <p className="text-[10.5px] font-semibold text-slate-700 leading-tight">
+                      Numara Bekleniyor
+                    </p>
+                    <p className="text-[9.5px] text-slate-500 leading-snug">
+                      WhatsApp hattınızı girince QR otomatik oluşur
+                    </p>
+                  </div>
+                ) : (
+                  <div
+                    ref={qrContainerRef}
+                    className="p-2.5 flex justify-center bg-white"
+                  >
+                    <QRCodeCanvas
+                      value={activeQrValue}
+                      size={256}
+                      style={{ width: 124, height: 124 }}
+                      level="M"
+                      fgColor="#0F172A"
+                      bgColor="#FFFFFF"
+                    />
+                  </div>
+                )}
                 <div className="px-2 pb-1.5 text-center text-[9px] text-slate-400">
                   {qrTarget === 'public' ? '7/24 Hızlı Randevu' : 'WhatsApp ile Randevu'}
                 </div>
@@ -1122,37 +1170,54 @@ export default function SetupWizardTab({
                   {draft.businessName.trim() || 'İşletme Adı'}
                 </p>
                 <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                  {qrTarget === 'public' ? '7/24 Asistan Sayfası' : `+${sanitizedPhone}`}
+                  {qrTarget === 'public'
+                    ? '7/24 Asistan Sayfası'
+                    : hasWhatsAppPhone
+                      ? `+${sanitizedPhone}`
+                      : 'WhatsApp numarası henüz tanımlanmadı'}
                 </p>
                 <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
-                  <button
-                    type="button"
-                    onClick={handleDownloadQrPng}
-                    className="px-3.5 py-2 rounded-xl bg-[#0F172A] hover:bg-slate-800 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                  >
-                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                    Masa Kartını İndir
-                  </button>
-                  {qrTarget === 'public' ? (
+                  {qrTarget === 'whatsapp' && !hasWhatsAppPhone ? (
                     <button
                       type="button"
-                      onClick={handleOpenPublicPreview}
-                      className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium inline-flex items-center gap-1 transition-colors cursor-pointer"
+                      onClick={focusWhatsAppPhoneInput}
+                      className="px-3.5 py-2 rounded-xl bg-[#0F172A] hover:bg-slate-800 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                     >
-                      Asistanı Aç
-                      <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                      <Phone className="w-3.5 h-3.5" aria-hidden="true" />
+                      WhatsApp Numarası Ekle
                     </button>
                   ) : (
-                    <a
-                      href={qrDeepLink}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      title="QR kodunun açacağı gerçek WhatsApp bağlantısını yeni sekmede test edin"
-                      className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium inline-flex items-center gap-1 transition-colors"
-                    >
-                      WhatsApp’ta Aç
-                      <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                    </a>
+                    <>
+                      <button
+                        type="button"
+                        onClick={handleDownloadQrPng}
+                        className="px-3.5 py-2 rounded-xl bg-[#0F172A] hover:bg-slate-800 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                        Masa Kartını İndir
+                      </button>
+                      {qrTarget === 'public' ? (
+                        <button
+                          type="button"
+                          onClick={handleOpenPublicPreview}
+                          className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium inline-flex items-center gap-1 transition-colors cursor-pointer"
+                        >
+                          Asistanı Aç
+                          <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                        </button>
+                      ) : (
+                        <a
+                          href={qrDeepLink}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="QR kodunun açacağı gerçek WhatsApp bağlantısını yeni sekmede test edin"
+                          className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium inline-flex items-center gap-1 transition-colors"
+                        >
+                          WhatsApp’ta Aç
+                          <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                        </a>
+                      )}
+                    </>
                   )}
                   <button
                     type="button"
@@ -1178,13 +1243,21 @@ export default function SetupWizardTab({
                 <h2 className="text-sm font-semibold text-[#0F172A] dark:text-slate-100">
                   Hazır WhatsApp Bağlantıları
                 </h2>
-                <span className="px-1.5 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/80 dark:border-emerald-500/30 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
-                  Gerçek Bağlantı
+                <span
+                  className={cn(
+                    'px-1.5 py-0.5 rounded-md border text-[10px] font-semibold whitespace-nowrap',
+                    hasWhatsAppPhone
+                      ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-200/80 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-400'
+                      : 'bg-amber-50 dark:bg-amber-500/15 border-amber-200/80 dark:border-amber-500/30 text-amber-800 dark:text-amber-300'
+                  )}
+                >
+                  {hasWhatsAppPhone ? 'Gerçek Bağlantı' : 'Numara Bekleniyor'}
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Web sitenizde, Instagram profilinizde veya SMS mesajlarında
-                paylaşın.
+                {hasWhatsAppPhone
+                  ? 'Web sitenizde, Instagram profilinizde veya SMS mesajlarında paylaşın.'
+                  : 'Soldan WhatsApp numaranızı eklediğinizde tüm bağlantılar kliniğinize özel üretilir.'}
               </p>
             </div>
 
@@ -1217,18 +1290,28 @@ export default function SetupWizardTab({
                     {item.title}
                   </span>
                   <div className="flex items-center gap-3 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => void copy(item.id, item.url, item.title)}
-                      className="text-xs text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      {copiedId === item.id ? (
-                        <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                      ) : (
-                        <Copy className="w-3.5 h-3.5" />
-                      )}
-                      {copiedId === item.id ? 'Kopyalandı' : 'Kopyala'}
-                    </button>
+                    {hasWhatsAppPhone ? (
+                      <button
+                        type="button"
+                        onClick={() => void copy(item.id, item.url, item.title)}
+                        className="text-xs text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        {copiedId === item.id ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                        {copiedId === item.id ? 'Kopyalandı' : 'Kopyala'}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={focusWhatsAppPhoneInput}
+                        className="text-xs text-amber-700 dark:text-amber-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        Numara Ekle
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={busy}
