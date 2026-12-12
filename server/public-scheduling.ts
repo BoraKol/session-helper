@@ -3,8 +3,43 @@ import type { WorkspacePayloadDto } from './types.js';
 
 export const PUBLIC_CODE_RE = /^[a-z0-9][a-z0-9-]{4,46}[a-z0-9]$/;
 
-export const PUBLIC_MEDICAL_TERMS_RE =
-  /\b(tanı|teşhis|ilaç|antidepresan|reçete|doz|tahlil|kan testi|mr sonucu|röntgen|panik atak|depresyon|şizofreni|bipolar|intihar|ameliyat|diyabet ilacı|insülin|tansiyon hapı|semptom|ağrı kesici)\b/i;
+/**
+ * Unicode-safe Turkish medical boundary keywords (avoids JS ASCII-only \b blind spots on ç/ğ/ı/İ/ö/ş/ü).
+ */
+export const SERVER_MEDICAL_KEYWORDS: readonly string[] = [
+  'tanı',
+  'teşhis',
+  'semptom',
+  'ilaç',
+  'antidepresan',
+  'reçete',
+  'doz',
+  'tahlil',
+  'kan testi',
+  'mr sonucu',
+  'mr raporu',
+  'röntgen',
+  'panik atak',
+  'depresyon',
+  'anksiyete',
+  'travma',
+  'şizofreni',
+  'bipolar',
+  'intihar',
+  'kendime zarar',
+  'ameliyat',
+  'diyabet ilacı',
+  'insülin',
+  'tansiyon hapı',
+  'ağrı kesici',
+  'tiroid',
+  'bel fıtığı',
+];
+
+export function containsSensitiveMedicalTerms(text: string): boolean {
+  const normalized = text.toLocaleLowerCase('tr-TR');
+  return SERVER_MEDICAL_KEYWORDS.some((kw) => normalized.includes(kw));
+}
 
 export interface PublicServiceDto {
   id: string;
@@ -319,7 +354,7 @@ export function buildDeterministicPublicReply(params: {
   const { clinic, slotsByService, userMessage } = params;
   const lower = userMessage.toLocaleLowerCase('tr-TR');
 
-  if (PUBLIC_MEDICAL_TERMS_RE.test(userMessage)) {
+  if (containsSensitiveMedicalTerms(userMessage)) {
     return {
       replyText:
         'KVKK ve gizlilik politikamız gereği bu sohbet üzerinden sağlık durumu, tanı, ilaç veya tahlil bilgisi paylaşılmamaktadır. Bu detayları görüşmeniz sırasında doğrudan uzmanınızla paylaşabilirsiniz. Randevu planlamak için uygun gün ve saat seçebilirsiniz.',

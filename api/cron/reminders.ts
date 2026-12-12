@@ -16,8 +16,8 @@ import {
 } from '../../server/repositories.js';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-// 28h window covers daily Vercel Hobby cron jitter without missing any 24h appointment
-const REMINDER_WINDOW_HOURS = 28;
+// 36h window on daily 06:00 UTC (09:00 TRT) run covers all next-day appointments through 21:00 TRT
+const REMINDER_WINDOW_HOURS = 36;
 const MAX_EMAILS_PER_RUN = 50;
 
 function isAuthorizedCron(request: Request, expectedSecret: string): boolean {

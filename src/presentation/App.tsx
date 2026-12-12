@@ -120,32 +120,38 @@ function AuthenticatedWorkspaceApp() {
     );
   }
 
-  if (!ws.user) {
-    if (unauthView === 'auth') {
+  if (!ws.user || Boolean(resetToken)) {
+    if (unauthView === 'auth' || Boolean(resetToken)) {
       return (
-        <AuthGate
-          initialMode={authMode}
-          initialResetToken={resetToken}
-          selectedPlan={selectedPlan}
-          storageMode={ws.storageMode}
-          onResetComplete={() => setResetToken(null)}
-          onBackToLanding={() => {
-            setSelectedPlan(null);
-            setResetToken(null);
-            setUnauthView('landing');
-          }}
-        />
+        <>
+          <AuthGate
+            initialMode={authMode}
+            initialResetToken={resetToken}
+            selectedPlan={selectedPlan}
+            storageMode={ws.storageMode}
+            onResetComplete={() => setResetToken(null)}
+            onBackToLanding={() => {
+              setSelectedPlan(null);
+              setResetToken(null);
+              setUnauthView('landing');
+            }}
+          />
+          <Toast message={ws.toastMessage} onDismiss={ws.clearToast} />
+        </>
       );
     }
     return (
-      <LandingPage
-        onEnterDemo={() => void ws.enterDemo()}
-        onOpenAuth={(mode, planName) => {
-          setAuthMode(mode);
-          setSelectedPlan(mode === 'register' ? (planName ?? null) : null);
-          setUnauthView('auth');
-        }}
-      />
+      <>
+        <LandingPage
+          onEnterDemo={() => void ws.enterDemo()}
+          onOpenAuth={(mode, planName) => {
+            setAuthMode(mode);
+            setSelectedPlan(mode === 'register' ? (planName ?? null) : null);
+            setUnauthView('auth');
+          }}
+        />
+        <Toast message={ws.toastMessage} onDismiss={ws.clearToast} />
+      </>
     );
   }
 

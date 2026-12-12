@@ -19,10 +19,10 @@ import {
   buildDeterministicPublicReply,
   buildPublicBookingRecords,
   computePublicSlotsForClinic,
+  containsSensitiveMedicalTerms,
   extractPublicClinicDto,
   formatIstanbulDateLabel,
   PUBLIC_CODE_RE,
-  PUBLIC_MEDICAL_TERMS_RE,
 } from '../server/public-scheduling.js';
 import { extractClientIp, MemoryRateLimiter } from '../server/rate-limit.js';
 import {
@@ -200,7 +200,7 @@ export async function POST(request: Request): Promise<Response> {
       });
 
       // Deterministic KVKK medical boundary BEFORE any AI call
-      if (PUBLIC_MEDICAL_TERMS_RE.test(message)) {
+      if (containsSensitiveMedicalTerms(message)) {
         const guarded = buildDeterministicPublicReply({
           clinic,
           slotsByService,
@@ -344,7 +344,7 @@ export async function POST(request: Request): Promise<Response> {
           body.intakeAnswers as Record<string, unknown>
         ).slice(0, 4)) {
           if (typeof v === 'string' && v.trim()) {
-            if (PUBLIC_MEDICAL_TERMS_RE.test(v)) {
+            if (containsSensitiveMedicalTerms(v)) {
               return errorResponse(
                 'KVKK gereği ön görüşme notlarında tanı, ilaç veya tıbbi bilgi paylaşılmamalıdır.',
                 400,

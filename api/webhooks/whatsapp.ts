@@ -6,10 +6,9 @@ import {
   jsonResponse,
   logServerError,
 } from '../../server/http.js';
+import { containsSensitiveMedicalTerms } from '../../server/public-scheduling.js';
 
 const GRAPH_API_VERSION = 'v22.0';
-const MEDICAL_TERMS_RE =
-  /\b(tanı|teşhis|ilaç|antidepresan|reçete|doz|tahlil|kan testi|mr sonucu|röntgen|panik atak|depresyon|şizofreni|bipolar|intihar|ameliyat|diyabet ilacı|insülin|tansiyon hapı)\b/i;
 
 interface MetaWebhookPayload {
   entry?: Array<{
@@ -76,7 +75,7 @@ async function sendWhatsAppTextReply(params: {
 }
 
 function buildDefaultFreeServiceReply(userText: string): string {
-  if (MEDICAL_TERMS_RE.test(userText)) {
+  if (containsSensitiveMedicalTerms(userText)) {
     return 'KVKK gereği WhatsApp üzerinden sağlık, tanı, ilaç veya tahlil detayları işlenmemektedir. Bu konuları seans sırasında uzmanınızla paylaşabilirsiniz. Randevu planlamak için uygun gün ve saat tercihinizi yazabilirsiniz.';
   }
   return 'Merhaba! Mesajınız bize ulaştı. Randevu planlamak için tercih ettiğiniz gün, saat aralığı (sabah/öğleden sonra) ve görüşme türünü (Online / Yüz Yüze) yazabilirsiniz.';
@@ -160,7 +159,7 @@ export async function POST(request: Request): Promise<Response> {
       let replyText = buildDefaultFreeServiceReply(item.text);
 
       // Only send non-medical messages to Adaptive Gemini (>= 3.5-flash)
-      if (!MEDICAL_TERMS_RE.test(item.text) && isGeminiConfigured()) {
+      if (!containsSensitiveMedicalTerms(item.text) && isGeminiConfigured()) {
         try {
           const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000)
             .toISOString()

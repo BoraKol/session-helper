@@ -108,7 +108,7 @@ export async function createInitialWorkspaceSnapshot(
       eventType: 'TAKVIM_SIFIR_PII',
       hashedSessionRef: shortHashRef(sample.sessions[0].hashedPhone),
       summary: 'Onaylı randevular 24 saatlik hatırlatma kuyruğuna eklendi',
-      detail: 'Danışan adları AES-256-GCM ile yerel olarak şifrelendi; telefon numaraları maskelendi.',
+      detail: 'Danışan adları şifreli alanda saklandı; telefon numaraları gizlendi.',
       severity: 'success',
     },
   ];

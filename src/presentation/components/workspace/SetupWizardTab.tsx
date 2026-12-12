@@ -340,7 +340,8 @@ export default function SetupWizardTab({
     ctx.fillText(
       (draft.businessName.trim() || 'Randevu Merkezi').slice(0, 34),
       width / 2,
-      58
+      58,
+      width - 64
     );
     ctx.fillStyle = '#6EE7B7';
     ctx.font = '400 14px "Plus Jakarta Sans", sans-serif';
@@ -351,7 +352,8 @@ export default function SetupWizardTab({
         'Randevu Asistanı'
       ).slice(0, 42),
       width / 2,
-      86
+      86,
+      width - 64
     );
 
     ctx.fillStyle = '#0F172A';
@@ -361,7 +363,8 @@ export default function SetupWizardTab({
         ? '7/24 Hızlı Randevu & Bilgi'
         : 'WhatsApp ile Hızlı Randevu Alın',
       width / 2,
-      152
+      152,
+      width - 64
     );
 
     const qrSize = 320;
@@ -374,7 +377,8 @@ export default function SetupWizardTab({
     ctx.fillText(
       qrTarget === 'public' ? '7/24 Çevrimiçi Randevu Asistanı' : `+${sanitizedPhone}`,
       width / 2,
-      548
+      548,
+      width - 64
     );
     ctx.fillStyle = '#64748B';
     ctx.font = '400 13px "Plus Jakarta Sans", sans-serif';
@@ -383,7 +387,8 @@ export default function SetupWizardTab({
         ? 'Kameranızla okutup müsait saatleri görün ve anında randevu alın'
         : 'Kameranızla okutup tek mesajla uygun saatleri görün',
       width / 2,
-      584
+      584,
+      width - 64
     );
 
     const filename = `${draft.sector}-session-helper-masa-karti.png`;

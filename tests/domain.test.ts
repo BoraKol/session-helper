@@ -534,7 +534,19 @@ test('qr & scheduling regression: Turkish phone normalization, real Meet launche
     sessionId: 'sess-morning',
     hashedPhone: 'b'.repeat(64),
     localClientName: 'Can Kaya',
+    localClientPhone: '05321234567',
     intakeAnswers: {},
   });
   assert.equal(onlineBooking.meetingLink, 'https://meet.google.com/new');
+
+  // Public/manual booking without a ChatSession must still mask localClientPhone in SMS queue
+  const queueWithoutSession = buildSmsReminderQueue({
+    bookings: [onlineBooking],
+    sessions: [],
+    config: morningOnlyClinic,
+    persistedReminders: [],
+    now: new Date(2026, 11, 15, 12, 0, 0),
+  });
+  assert.equal(queueWithoutSession.items.length, 1);
+  assert.equal(queueWithoutSession.items[0].recipientMasked, '+90 532 *** ** 67');
 });

@@ -43,6 +43,7 @@ import {
   buildDeterministicPublicReply,
   buildPublicBookingRecords,
   computePublicSlotsForClinic,
+  containsSensitiveMedicalTerms,
   extractPublicClinicDto,
   getIstanbulDateISO,
   PUBLIC_CODE_RE,
@@ -521,7 +522,13 @@ test('public-scheduling: Zero-PII DTO extraction, conflict-free 7-day slots, KVK
   assert.equal(tomorrowSlotsAfter.includes('09:00'), false);
   assert.equal(tomorrowSlotsAfter.includes('10:00'), true);
 
-  // Medical boundary must catch diagnosis/medication queries deterministically
+  // Medical boundary must catch Turkish Unicode diagnosis/medication queries deterministically
+  assert.equal(containsSensitiveMedicalTerms('tanı koyar mısınız'), true);
+  assert.equal(containsSensitiveMedicalTerms('İlaç kullanıyorum'), true);
+  assert.equal(containsSensitiveMedicalTerms('şizofreni tedavisi'), true);
+  assert.equal(containsSensitiveMedicalTerms('İnsülin direnci için'), true);
+  assert.equal(containsSensitiveMedicalTerms('Yarın saat 14 uygun mu?'), false);
+
   const medicalReply = buildDeterministicPublicReply({
     clinic,
     slotsByService: slotsAfter,

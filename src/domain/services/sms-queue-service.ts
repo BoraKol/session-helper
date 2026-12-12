@@ -10,6 +10,7 @@ import type {
 } from '../entities';
 import {
   detectSensitiveMedicalContent,
+  maskPhoneForDisplay,
   normalizeWhatsAppPhone,
 } from './privacy-guard';
 import {
@@ -250,9 +251,13 @@ export function buildSmsReminderQueue(params: {
     const matchedSession =
       sessionById.get(booking.sessionId) ??
       sessionByHash.get(booking.hashedPhone);
+    const bookingMaskedPhone = booking.localClientPhone
+      ? maskPhoneForDisplay(normalizeWhatsAppPhone(booking.localClientPhone, booking.localClientPhone))
+      : '';
     const recipientMasked =
       persisted?.recipientMasked ||
       matchedSession?.displayPhoneMasked ||
+      (bookingMaskedPhone && bookingMaskedPhone !== '***' ? bookingMaskedPhone : '') ||
       '+90 5** *** ** **';
 
     const defaultMessageBody = buildSms24hMessage(booking, config);
