@@ -4,6 +4,7 @@ import {
   encryptWorkspacePii,
   generateHexToken,
   hashPasswordScrypt,
+  sha256HexServer,
   verifyPasswordScrypt,
 } from './crypto.js';
 import { ensureDatabaseSchema, getSqlClient } from './db.js';
@@ -20,14 +21,18 @@ interface UserRow {
   display_name: string;
   password_salt: string;
   password_hash: string;
+  email_verified?: boolean;
   created_at: string | Date;
 }
 
 interface WorkspaceRow {
+  owner_id?: string;
   payload: WorkspacePayloadDto;
   version: number;
   updated_at: string | Date;
 }
+
+export type AuthTokenPurpose = 'password_reset' | 'email_verify';
 
 function mapUserRow(row: UserRow): ServerUserRecord {
   return {
@@ -36,6 +41,7 @@ function mapUserRow(row: UserRow): ServerUserRecord {
     displayName: row.display_name,
     passwordSalt: row.password_salt,
     passwordHash: row.password_hash,
+    emailVerified: Boolean(row.email_verified),
     createdAt:
       row.created_at instanceof Date
         ? row.created_at.toISOString()
@@ -48,6 +54,7 @@ export function toPublicUser(record: ServerUserRecord): PublicUserDto {
     id: record.id,
     email: record.email,
     displayName: record.displayName,
+    emailVerified: record.emailVerified,
     isDemo: false,
     createdAt: record.createdAt,
   };
@@ -59,7 +66,7 @@ export async function findUserByEmail(
   const sql = getSqlClient();
   await ensureDatabaseSchema(sql);
   const rows = (await sql`
-    SELECT id, email, display_name, password_salt, password_hash, created_at
+    SELECT id, email, display_name, password_salt, password_hash, email_verified, created_at
     FROM sh_users
     WHERE email = ${email}
     LIMIT 1
@@ -73,7 +80,7 @@ export async function findUserById(
   const sql = getSqlClient();
   await ensureDatabaseSchema(sql);
   const rows = (await sql`
-    SELECT id, email, display_name, password_salt, password_hash, created_at
+    SELECT id, email, display_name, password_salt, password_hash, email_verified, created_at
     FROM sh_users
     WHERE id = ${id}
     LIMIT 1
@@ -102,9 +109,9 @@ export async function registerUserAccount(params: {
   await ensureDatabaseSchema(sql);
 
   const rows = (await sql`
-    INSERT INTO sh_users (id, email, display_name, password_salt, password_hash)
-    VALUES (${id}, ${email}, ${displayName}, ${salt}, ${hash})
-    RETURNING id, email, display_name, password_salt, password_hash, created_at
+    INSERT INTO sh_users (id, email, display_name, password_salt, password_hash, email_verified)
+    VALUES (${id}, ${email}, ${displayName}, ${salt}, ${hash}, FALSE)
+    RETURNING id, email, display_name, password_salt, password_hash, email_verified, created_at
   `) as UserRow[];
 
   return toPublicUser(mapUserRow(rows[0]));
@@ -126,6 +133,93 @@ export async function authenticateUserAccount(params: {
   if (!valid) return null;
 
   return toPublicUser(user);
+}
+
+/**
+ * Generates a single-use cryptographically random token and persists ONLY its SHA-256 hash.
+ */
+export async function issueAuthToken(params: {
+  userId: string;
+  purpose: AuthTokenPurpose;
+  ttlMinutes: number;
+}): Promise<string> {
+  const rawToken = generateHexToken(24);
+  const tokenHash = sha256HexServer(rawToken);
+  const expiresAt = new Date(
+    Date.now() + params.ttlMinutes * 60 * 1000
+  ).toISOString();
+
+  const sql = getSqlClient();
+  await ensureDatabaseSchema(sql);
+
+  // Invalidate older unused tokens for same user + purpose
+  await sql`
+    DELETE FROM sh_auth_tokens
+    WHERE user_id = ${params.userId} AND purpose = ${params.purpose}
+  `;
+
+  await sql`
+    INSERT INTO sh_auth_tokens (token_hash, user_id, purpose, expires_at)
+    VALUES (${tokenHash}, ${params.userId}, ${params.purpose}, ${expiresAt}::timestamptz)
+  `;
+
+  return rawToken;
+}
+
+/**
+ * Atomically consumes a valid, unused, unexpired token and returns its owning userId.
+ */
+export async function consumeAuthToken(params: {
+  rawToken: string;
+  purpose: AuthTokenPurpose;
+}): Promise<string | null> {
+  const tokenHash = sha256HexServer(params.rawToken.trim());
+  const sql = getSqlClient();
+  await ensureDatabaseSchema(sql);
+
+  const rows = (await sql`
+    UPDATE sh_auth_tokens
+    SET used_at = NOW()
+    WHERE token_hash = ${tokenHash}
+      AND purpose = ${params.purpose}
+      AND used_at IS NULL
+      AND expires_at > NOW()
+    RETURNING user_id
+  `) as Array<{ user_id: string }>;
+
+  return rows[0]?.user_id ?? null;
+}
+
+export async function updateUserPassword(
+  userId: string,
+  newPassword: string
+): Promise<void> {
+  const salt = generateHexToken(16);
+  const hash = await hashPasswordScrypt(newPassword, salt);
+  const sql = getSqlClient();
+  await ensureDatabaseSchema(sql);
+
+  await sql`
+    UPDATE sh_users
+    SET password_salt = ${salt}, password_hash = ${hash}
+    WHERE id = ${userId}
+  `;
+}
+
+export async function markUserEmailVerified(
+  userId: string
+): Promise<PublicUserDto | null> {
+  const sql = getSqlClient();
+  await ensureDatabaseSchema(sql);
+
+  const rows = (await sql`
+    UPDATE sh_users
+    SET email_verified = TRUE
+    WHERE id = ${userId}
+    RETURNING id, email, display_name, password_salt, password_hash, email_verified, created_at
+  `) as UserRow[];
+
+  return rows[0] ? toPublicUser(mapUserRow(rows[0])) : null;
 }
 
 export async function loadUserWorkspace(
@@ -185,6 +279,49 @@ export async function deleteUserWorkspace(ownerId: string): Promise<void> {
   const sql = getSqlClient();
   await ensureDatabaseSchema(sql);
   await sql`DELETE FROM sh_workspaces WHERE owner_id = ${ownerId}`;
+}
+
+export async function listWorkspacesForReminderCron(
+  limit = 100
+): Promise<Array<{ ownerId: string; snapshot: WorkspacePayloadDto }>> {
+  const sql = getSqlClient();
+  await ensureDatabaseSchema(sql);
+
+  const rows = (await sql`
+    SELECT owner_id, payload, version, updated_at
+    FROM sh_workspaces
+    ORDER BY updated_at DESC
+    LIMIT ${limit}
+  `) as WorkspaceRow[];
+
+  const key = getPiiEncryptionKey();
+  const out: Array<{ ownerId: string; snapshot: WorkspacePayloadDto }> = [];
+  for (const row of rows) {
+    if (!row.owner_id || !row.payload) continue;
+    out.push({
+      ownerId: row.owner_id,
+      snapshot: decryptWorkspacePii(row.payload, key),
+    });
+  }
+  return out;
+}
+
+export async function claimReminderDispatch(
+  bookingId: string,
+  ownerId: string,
+  channel: 'email'
+): Promise<boolean> {
+  const sql = getSqlClient();
+  await ensureDatabaseSchema(sql);
+
+  const rows = (await sql`
+    INSERT INTO sh_reminder_dispatches (booking_id, owner_id, channel)
+    VALUES (${bookingId}, ${ownerId}, ${channel})
+    ON CONFLICT (booking_id) DO NOTHING
+    RETURNING booking_id
+  `) as Array<{ booking_id: string }>;
+
+  return rows.length > 0;
 }
 
 export class DuplicateEmailError extends Error {

@@ -1,9 +1,16 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import test from 'node:test';
+import { POST as passwordResetPost } from '../api/auth/password-reset.js';
+import { POST as verifyEmailPost } from '../api/auth/verify-email.js';
+import { GET as remindersCronGet } from '../api/cron/reminders.js';
 import { GET as healthGet } from '../api/health.js';
 import { POST as logoutPost } from '../api/auth/logout.js';
 import { GET as meGet } from '../api/auth/me.js';
+import {
+  GET as whatsappWebhookGet,
+  POST as whatsappWebhookPost,
+} from '../api/webhooks/whatsapp.js';
 import {
   DELETE as workspaceDelete,
   GET as workspaceGet,
@@ -18,6 +25,7 @@ import {
   generateHexToken,
   hashPasswordScrypt,
   isServerEncryptedPii,
+  sha256HexServer,
   signSessionToken,
   verifyPasswordScrypt,
   verifySessionToken,
@@ -99,7 +107,14 @@ test('server-crypto: AES-256-GCM PII encryption at rest, bounding & tamper defen
         messages: Array.from({ length: 140 }, (_, i) => ({ id: i })),
       },
     ],
-    bookings: [{ id: 'b1', localClientName: 'Ayşe Kaya' }],
+    bookings: [
+      {
+        id: 'b1',
+        localClientName: 'Ayşe Kaya',
+        localClientPhone: '+905551234567',
+        localClientEmail: 'ayse@ornek.com',
+      },
+    ],
     smsReminders: [{ id: 'r1', localClientName: 'Ayşe Kaya' }],
     auditLogs: Array.from({ length: 90 }, (_, i) => ({ id: i })),
   };
@@ -112,12 +127,23 @@ test('server-crypto: AES-256-GCM PII encryption at rest, bounding & tamper defen
   const encrypted = encryptWorkspacePii(bounded, key);
   assert.equal(isServerEncryptedPii(encrypted.sessions[0].localClientName!), true);
   assert.equal(isServerEncryptedPii(encrypted.bookings[0].localClientName!), true);
+  assert.equal(isServerEncryptedPii(encrypted.bookings[0].localClientPhone!), true);
+  assert.equal(isServerEncryptedPii(encrypted.bookings[0].localClientEmail!), true);
+  assert.equal(encrypted.bookings[0].localClientEmail!.includes('ayse'), false);
   assert.equal(isServerEncryptedPii(encrypted.smsReminders[0].localClientName!), true);
 
   const decrypted = decryptWorkspacePii(encrypted, key);
   assert.equal(decrypted.sessions[0].localClientName, 'Ayşe Kaya');
   assert.equal(decrypted.bookings[0].localClientName, 'Ayşe Kaya');
+  assert.equal(decrypted.bookings[0].localClientPhone, '+905551234567');
+  assert.equal(decrypted.bookings[0].localClientEmail, 'ayse@ornek.com');
   assert.equal(decrypted.smsReminders[0].localClientName, 'Ayşe Kaya');
+
+  const tokenHashA = sha256HexServer('single-use-reset-token');
+  const tokenHashB = sha256HexServer('single-use-reset-token');
+  assert.equal(tokenHashA.length, 64);
+  assert.equal(tokenHashA, tokenHashB);
+  assert.notEqual(tokenHashA, sha256HexServer('different-token'));
 });
 
 test('server-http: HttpOnly cookie serialization, parsing, and origin CSRF guard', () => {
@@ -158,10 +184,14 @@ test('api-routes: health, logout, me, and workspace auth/CSRF guards work with W
       ok: boolean;
       storage: string;
       ready: boolean;
+      email: { enabled: boolean };
+      whatsappWebhook: { enabled: boolean };
     };
     assert.equal(healthBody.ok, true);
     assert.equal(healthBody.storage, 'local-only');
     assert.equal(healthBody.ready, false);
+    assert.equal(typeof healthBody.email.enabled, 'boolean');
+    assert.equal(typeof healthBody.whatsappWebhook.enabled, 'boolean');
 
     const meRes = await meGet(new Request('http://localhost/api/auth/me'));
     assert.equal(meRes.status, 200);
@@ -197,5 +227,218 @@ test('api-routes: health, logout, me, and workspace auth/CSRF guards work with W
   } finally {
     if (prevDbUrl !== undefined) process.env.DATABASE_URL = prevDbUrl;
     if (prevPgUrl !== undefined) process.env.POSTGRES_URL = prevPgUrl;
+  }
+});
+
+test('api-auth-email: password-reset and verify-email guard CSRF, auth, unconfigured Resend & invalid tokens', async () => {
+  const prevResend = process.env.RESEND_API_KEY;
+  delete process.env.RESEND_API_KEY;
+
+  try {
+    const crossOriginReset = await passwordResetPost(
+      new Request('https://app.example.com/api/auth/password-reset', {
+        method: 'POST',
+        headers: { origin: 'https://evil.example.net' },
+        body: JSON.stringify({ action: 'request', email: 'test@klinik.com' }),
+      })
+    );
+    assert.equal(crossOriginReset.status, 403);
+
+    const unconfiguredReset = await passwordResetPost(
+      new Request('https://app.example.com/api/auth/password-reset', {
+        method: 'POST',
+        headers: {
+          origin: 'https://app.example.com',
+          'x-forwarded-for': '198.51.100.11',
+        },
+        body: JSON.stringify({ action: 'request', email: 'test@klinik.com' }),
+      })
+    );
+    assert.equal(unconfiguredReset.status, 503);
+
+    const invalidTokenReset = await passwordResetPost(
+      new Request('https://app.example.com/api/auth/password-reset', {
+        method: 'POST',
+        headers: {
+          origin: 'https://app.example.com',
+          'x-forwarded-for': '198.51.100.12',
+        },
+        body: JSON.stringify({
+          action: 'confirm',
+          token: 'short',
+          newPassword: 'YeniSifre2026!',
+        }),
+      })
+    );
+    assert.equal(invalidTokenReset.status, 400);
+
+    const unauthResendVerify = await verifyEmailPost(
+      new Request('https://app.example.com/api/auth/verify-email', {
+        method: 'POST',
+        headers: {
+          origin: 'https://app.example.com',
+          'x-forwarded-for': '198.51.100.13',
+        },
+        body: JSON.stringify({ action: 'resend' }),
+      })
+    );
+    assert.equal(unauthResendVerify.status, 401);
+
+    const invalidTokenVerify = await verifyEmailPost(
+      new Request('https://app.example.com/api/auth/verify-email', {
+        method: 'POST',
+        headers: {
+          origin: 'https://app.example.com',
+          'x-forwarded-for': '198.51.100.14',
+        },
+        body: JSON.stringify({ action: 'confirm', token: 'bad' }),
+      })
+    );
+    assert.equal(invalidTokenVerify.status, 400);
+  } finally {
+    if (prevResend !== undefined) process.env.RESEND_API_KEY = prevResend;
+  }
+});
+
+test('api-cron-reminders: enforces CRON_SECRET timing-safe auth and skips cleanly when unconfigured', async () => {
+  const prevCron = process.env.CRON_SECRET;
+  const prevDb = process.env.DATABASE_URL;
+  const prevPg = process.env.POSTGRES_URL;
+  const prevResend = process.env.RESEND_API_KEY;
+
+  delete process.env.CRON_SECRET;
+  delete process.env.DATABASE_URL;
+  delete process.env.POSTGRES_URL;
+  delete process.env.RESEND_API_KEY;
+
+  try {
+    const unconfiguredRes = await remindersCronGet(
+      new Request('https://app.example.com/api/cron/reminders')
+    );
+    assert.equal(unconfiguredRes.status, 200);
+    const unconfiguredBody = (await unconfiguredRes.json()) as {
+      ok: boolean;
+      skipped: boolean;
+      reason: string;
+    };
+    assert.equal(unconfiguredBody.ok, true);
+    assert.equal(unconfiguredBody.skipped, true);
+    assert.equal(unconfiguredBody.reason, 'CRON_SECRET_NOT_CONFIGURED');
+
+    process.env.CRON_SECRET = 'super-secret-cron-token-123456';
+
+    const wrongBearerRes = await remindersCronGet(
+      new Request('https://app.example.com/api/cron/reminders', {
+        headers: { authorization: 'Bearer wrong-token' },
+      })
+    );
+    assert.equal(wrongBearerRes.status, 401);
+
+    const validBearerNoDbRes = await remindersCronGet(
+      new Request('https://app.example.com/api/cron/reminders', {
+        headers: { authorization: 'Bearer super-secret-cron-token-123456' },
+      })
+    );
+    assert.equal(validBearerNoDbRes.status, 200);
+    const validBody = (await validBearerNoDbRes.json()) as {
+      ok: boolean;
+      skipped: boolean;
+      reason: string;
+    };
+    assert.equal(validBody.skipped, true);
+    assert.equal(validBody.reason, 'DB_NOT_CONFIGURED');
+  } finally {
+    if (prevCron !== undefined) process.env.CRON_SECRET = prevCron;
+    else delete process.env.CRON_SECRET;
+    if (prevDb !== undefined) process.env.DATABASE_URL = prevDb;
+    if (prevPg !== undefined) process.env.POSTGRES_URL = prevPg;
+    if (prevResend !== undefined) process.env.RESEND_API_KEY = prevResend;
+  }
+});
+
+test('api-webhooks-whatsapp: verifies Meta challenge handshake and X-Hub-Signature-256 HMAC', async () => {
+  const prevVerify = process.env.WHATSAPP_VERIFY_TOKEN;
+  const prevToken = process.env.WHATSAPP_ACCESS_TOKEN;
+  const prevPhoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+  const prevSecret = process.env.WHATSAPP_APP_SECRET;
+
+  delete process.env.WHATSAPP_VERIFY_TOKEN;
+  delete process.env.WHATSAPP_ACCESS_TOKEN;
+  delete process.env.WHATSAPP_PHONE_NUMBER_ID;
+  delete process.env.WHATSAPP_APP_SECRET;
+
+  try {
+    const unconfiguredGet = await whatsappWebhookGet(
+      new Request('https://app.example.com/api/webhooks/whatsapp')
+    );
+    assert.equal(unconfiguredGet.status, 503);
+
+    const unconfiguredPost = await whatsappWebhookPost(
+      new Request('https://app.example.com/api/webhooks/whatsapp', {
+        method: 'POST',
+        body: JSON.stringify({ entry: [] }),
+      })
+    );
+    assert.equal(unconfiguredPost.status, 200);
+    const skippedBody = (await unconfiguredPost.json()) as { skipped: boolean };
+    assert.equal(skippedBody.skipped, true);
+
+    process.env.WHATSAPP_VERIFY_TOKEN = 'verify-token-xyz';
+    process.env.WHATSAPP_ACCESS_TOKEN = 'meta-access-token';
+    process.env.WHATSAPP_PHONE_NUMBER_ID = '1234567890';
+    process.env.WHATSAPP_APP_SECRET = 'meta-app-secret';
+
+    const okChallenge = await whatsappWebhookGet(
+      new Request(
+        'https://app.example.com/api/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=verify-token-xyz&hub.challenge=CHALLENGE_99'
+      )
+    );
+    assert.equal(okChallenge.status, 200);
+    assert.equal(await okChallenge.text(), 'CHALLENGE_99');
+
+    const badChallenge = await whatsappWebhookGet(
+      new Request(
+        'https://app.example.com/api/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=wrong&hub.challenge=CHALLENGE_99'
+      )
+    );
+    assert.equal(badChallenge.status, 403);
+
+    const payloadText = JSON.stringify({ entry: [] });
+    const badSigPost = await whatsappWebhookPost(
+      new Request('https://app.example.com/api/webhooks/whatsapp', {
+        method: 'POST',
+        headers: { 'x-hub-signature-256': 'sha256=deadbeef' },
+        body: payloadText,
+      })
+    );
+    assert.equal(badSigPost.status, 403);
+
+    const validSig = `sha256=${createHmac('sha256', 'meta-app-secret').update(payloadText, 'utf8').digest('hex')}`;
+    const okSigPost = await whatsappWebhookPost(
+      new Request('https://app.example.com/api/webhooks/whatsapp', {
+        method: 'POST',
+        headers: { 'x-hub-signature-256': validSig },
+        body: payloadText,
+      })
+    );
+    assert.equal(okSigPost.status, 200);
+    const okPostBody = (await okSigPost.json()) as {
+      ok: boolean;
+      replied: number;
+      failed: number;
+    };
+    assert.equal(okPostBody.ok, true);
+    assert.equal(okPostBody.replied, 0);
+    assert.equal(okPostBody.failed, 0);
+  } finally {
+    if (prevVerify !== undefined) process.env.WHATSAPP_VERIFY_TOKEN = prevVerify;
+    else delete process.env.WHATSAPP_VERIFY_TOKEN;
+    if (prevToken !== undefined) process.env.WHATSAPP_ACCESS_TOKEN = prevToken;
+    else delete process.env.WHATSAPP_ACCESS_TOKEN;
+    if (prevPhoneId !== undefined)
+      process.env.WHATSAPP_PHONE_NUMBER_ID = prevPhoneId;
+    else delete process.env.WHATSAPP_PHONE_NUMBER_ID;
+    if (prevSecret !== undefined) process.env.WHATSAPP_APP_SECRET = prevSecret;
+    else delete process.env.WHATSAPP_APP_SECRET;
   }
 });

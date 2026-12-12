@@ -1,0 +1,192 @@
+import { timingSafeEqual } from 'node:crypto';
+import { sendAppointmentReminderEmail } from '../../server/email-service.js';
+import {
+  getCronSecret,
+  isDatabaseConfigured,
+  isResendConfigured,
+} from '../../server/env.js';
+import {
+  errorResponse,
+  jsonResponse,
+  logServerError,
+} from '../../server/http.js';
+import {
+  claimReminderDispatch,
+  listWorkspacesForReminderCron,
+} from '../../server/repositories.js';
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// 28h window covers daily Vercel Hobby cron jitter without missing any 24h appointment
+const REMINDER_WINDOW_HOURS = 28;
+const MAX_EMAILS_PER_RUN = 50;
+
+function isAuthorizedCron(request: Request, expectedSecret: string): boolean {
+  const auth = request.headers.get('authorization') || '';
+  const expected = `Bearer ${expectedSecret}`;
+  const a = Buffer.from(auth, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+function parseBookingDateTimeMs(dateISO: string, startTime: string): number {
+  const [y, m, d] = dateISO.split('-').map(Number);
+  const [hh, mm] = startTime.split(':').map(Number);
+  // Treat clinic times in Europe/Istanbul (UTC+3)
+  return Date.UTC(
+    y || 2026,
+    (m || 1) - 1,
+    d || 1,
+    (hh || 9) - 3,
+    mm || 0,
+    0,
+    0
+  );
+}
+
+function formatDateLabelTR(dateISO: string): string {
+  const [y, m, d] = dateISO.split('-').map(Number);
+  const dt = new Date(Date.UTC(y || 2026, (m || 1) - 1, d || 1, 12, 0, 0));
+  return dt.toLocaleDateString('tr-TR', {
+    day: '2-digit',
+    month: 'long',
+    weekday: 'long',
+    timeZone: 'Europe/Istanbul',
+  });
+}
+
+/**
+ * 100% Free Automated Unattended 24h Appointment Email Reminder Cron.
+ * Triggered daily by Vercel Hobby Cron (or free external cron-job.org) with CRON_SECRET.
+ */
+export async function GET(request: Request): Promise<Response> {
+  const cronSecret = getCronSecret();
+  if (!cronSecret) {
+    return jsonResponse({
+      ok: true,
+      skipped: true,
+      reason: 'CRON_SECRET_NOT_CONFIGURED',
+    });
+  }
+
+  if (!isAuthorizedCron(request, cronSecret)) {
+    return errorResponse('Yetkisiz cron isteği.', 401, 'UNAUTHORIZED');
+  }
+
+  if (!isDatabaseConfigured() || !isResendConfigured()) {
+    return jsonResponse({
+      ok: true,
+      skipped: true,
+      reason: !isDatabaseConfigured()
+        ? 'DB_NOT_CONFIGURED'
+        : 'EMAIL_NOT_CONFIGURED',
+    });
+  }
+
+  try {
+    const nowMs = Date.now();
+    const workspaces = await listWorkspacesForReminderCron(100);
+    let sentCount = 0;
+    let skippedCount = 0;
+    let failedCount = 0;
+
+    for (const ws of workspaces) {
+      if (sentCount >= MAX_EMAILS_PER_RUN) break;
+
+      const clinicsById = new Map<string, Record<string, unknown>>();
+      for (const clinic of ws.snapshot.clinics ?? []) {
+        if (typeof clinic.id === 'string') {
+          clinicsById.set(clinic.id, clinic);
+        }
+      }
+
+      for (const booking of ws.snapshot.bookings ?? []) {
+        if (sentCount >= MAX_EMAILS_PER_RUN) break;
+
+        const id = typeof booking.id === 'string' ? booking.id : '';
+        const status = typeof booking.status === 'string' ? booking.status : '';
+        const date = typeof booking.date === 'string' ? booking.date : '';
+        const startTime =
+          typeof booking.startTime === 'string' ? booking.startTime : '';
+        const clientEmail =
+          typeof booking.localClientEmail === 'string'
+            ? booking.localClientEmail.trim().toLowerCase()
+            : '';
+
+        if (
+          !id ||
+          status !== 'Onaylandı' ||
+          !date ||
+          !startTime ||
+          !EMAIL_RE.test(clientEmail)
+        ) {
+          skippedCount += 1;
+          continue;
+        }
+
+        const appointmentMs = parseBookingDateTimeMs(date, startTime);
+        const hoursUntil = (appointmentMs - nowMs) / (1000 * 60 * 60);
+        if (hoursUntil <= 0 || hoursUntil > REMINDER_WINDOW_HOURS) {
+          skippedCount += 1;
+          continue;
+        }
+
+        // Atomic idempotency claim prevents duplicate emails across retries
+        const claimed = await claimReminderDispatch(id, ws.ownerId, 'email');
+        if (!claimed) {
+          skippedCount += 1;
+          continue;
+        }
+
+        const clinicId =
+          typeof booking.clinicId === 'string' ? booking.clinicId : '';
+        const clinic =
+          clinicsById.get(clinicId) ?? ws.snapshot.clinics?.[0] ?? {};
+        const businessName =
+          typeof clinic.businessName === 'string'
+            ? clinic.businessName
+            : 'Klinik';
+        const practitionerName =
+          typeof clinic.practitionerName === 'string'
+            ? clinic.practitionerName
+            : 'Uzman';
+
+        try {
+          await sendAppointmentReminderEmail({
+            to: clientEmail,
+            businessName,
+            practitionerName,
+            serviceName:
+              typeof booking.serviceName === 'string'
+                ? booking.serviceName
+                : 'Randevu',
+            dateLabel: formatDateLabelTR(date),
+            startTime,
+            mode: typeof booking.mode === 'string' ? booking.mode : 'Online',
+            meetingLink:
+              typeof booking.meetingLink === 'string'
+                ? booking.meetingLink
+                : undefined,
+          });
+          sentCount += 1;
+        } catch (sendErr) {
+          failedCount += 1;
+          logServerError('cron/reminders:send', sendErr);
+        }
+      }
+    }
+
+    return jsonResponse({
+      ok: true,
+      scannedWorkspaces: workspaces.length,
+      sentCount,
+      skippedCount,
+      failedCount,
+    });
+  } catch (err) {
+    logServerError('cron/reminders', err);
+    return errorResponse(
+      'Otomatik hatırlatma görevi çalıştırılırken hata oluştu.',
+      500
+    );
+  }
+}

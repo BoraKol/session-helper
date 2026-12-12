@@ -18,6 +18,8 @@ export interface BookingRecord {
   sessionId: string;
   hashedPhone: string;
   localClientName: string; // Plaintext in UI memory, AES-256-GCM encrypted at rest
+  localClientPhone?: string; // Optional real phone (E.164 digits) for 1-click SMS/WhatsApp, AES-256-GCM encrypted at rest
+  localClientEmail?: string; // Optional email for automated 24h email reminders, AES-256-GCM encrypted at rest
   serviceId: string;
   serviceName: string;
   mode: 'Online' | 'Yüz Yüze';

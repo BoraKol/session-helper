@@ -178,3 +178,27 @@ export function validateIntakeQuestionNonMedical(prompt: string): {
   }
   return { valid: true };
 }
+
+/**
+ * Normalizes Turkish & international phone numbers to valid WhatsApp wa.me E.164 digits (no leading + or 0).
+ * e.g. "0532 123 45 67" -> "905321234567", "5321234567" -> "905321234567".
+ */
+export function normalizeWhatsAppPhone(
+  raw: string,
+  fallback = '905321004500'
+): string {
+  let digits = raw.replace(/\D/g, '');
+  if (digits.startsWith('00')) {
+    digits = digits.slice(2);
+  }
+  if (digits.length === 11 && digits.startsWith('05')) {
+    return `9${digits}`;
+  }
+  if (digits.length === 10 && digits.startsWith('5')) {
+    return `90${digits}`;
+  }
+  if (digits.length >= 10 && digits.length <= 15 && !digits.startsWith('0')) {
+    return digits;
+  }
+  return fallback;
+}

@@ -7,6 +7,7 @@ import {
   Eye,
   EyeOff,
   MessageSquare,
+  Plus,
   RotateCcw,
   Send,
   ShieldCheck,
@@ -33,6 +34,7 @@ import { cn, formatDateTR, formatTimeTR } from '@/presentation/utils/formatters'
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { MetricsBar, type MetricItem } from '../common/MetricsBar';
 import { SearchInput } from '../common/SearchInput';
+import { CreateBookingModal } from './CreateBookingModal';
 
 interface PractitionerDashboardTabProps {
   config: BusinessConfig;
@@ -48,6 +50,16 @@ interface PractitionerDashboardTabProps {
     bookingId: string,
     nextStatus: 'Onaylandı' | 'İptal Edildi'
   ) => Promise<void>;
+  onCreateManualBooking: (input: {
+    clientName: string;
+    clientPhone?: string;
+    clientEmail?: string;
+    serviceId: string;
+    mode: 'Online' | 'Yüz Yüze';
+    date: string;
+    startTime: string;
+    note?: string;
+  }) => Promise<BookingRecord | undefined>;
   onGoToSimulator: () => void;
   onOpenCalendarSettings?: () => void;
   onNotify?: (message: string) => void;
@@ -79,6 +91,7 @@ export default function PractitionerDashboardTab({
   onToggleTakeover,
   onSendPractitionerReply,
   onUpdateBookingStatus,
+  onCreateManualBooking,
   onGoToSimulator,
   onOpenCalendarSettings,
   onNotify,
@@ -88,6 +101,7 @@ export default function PractitionerDashboardTab({
   const [searchQuery, setSearchQuery] = useState('');
   const [practitionerReply, setPractitionerReply] = useState('');
   const [cancelTarget, setCancelTarget] = useState<BookingRecord | null>(null);
+  const [createModalOpen, setCreateModalOpen] = useState(false);
   const takeoverAsideRef = useRef<HTMLElement | null>(null);
   const replyInputRef = useRef<HTMLInputElement | null>(null);
   const debouncedQuery = useDebouncedValue(searchQuery, 120);
@@ -251,11 +265,21 @@ export default function PractitionerDashboardTab({
               </p>
             </div>
 
-            <div
-              role="group"
-              aria-label="Görünüm seçimi"
-              className="inline-flex items-center p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200/60 dark:border-slate-800 rounded-xl shrink-0 self-start sm:self-auto"
-            >
+            <div className="flex flex-wrap items-center gap-2 shrink-0 self-start sm:self-auto">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setCreateModalOpen(true)}
+                className="h-9 px-3.5 rounded-xl bg-[#0F172A] hover:bg-slate-800 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-50"
+              >
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                Yeni Randevu
+              </button>
+              <div
+                role="group"
+                aria-label="Görünüm seçimi"
+                className="inline-flex items-center p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200/60 dark:border-slate-800 rounded-xl shrink-0"
+              >
               <button
                 type="button"
                 onClick={() => setCalendarView('local')}
@@ -282,6 +306,7 @@ export default function PractitionerDashboardTab({
                 <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
                 İsimsiz
               </button>
+              </div>
             </div>
           </div>
 
@@ -747,6 +772,15 @@ export default function PractitionerDashboardTab({
           </div>
         </aside>
       </div>
+
+      <CreateBookingModal
+        open={createModalOpen}
+        config={config}
+        bookings={bookings}
+        busy={busy}
+        onCreate={onCreateManualBooking}
+        onClose={() => setCreateModalOpen(false)}
+      />
 
       <ConfirmDialog
         open={Boolean(cancelTarget)}

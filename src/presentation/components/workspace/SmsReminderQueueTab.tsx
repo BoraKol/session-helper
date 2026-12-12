@@ -30,6 +30,7 @@ import type {
 import {
   buildNativeSmsUri,
   buildSmsReminderQueue,
+  buildWhatsAppReminderUrl,
   calculateSmsMetrics,
   formatCountdownTR,
   SMS_BODY_MAX_LENGTH,
@@ -796,12 +797,29 @@ export default function SmsReminderQueueTab({
 
                 <div className="flex flex-wrap items-center gap-2 pt-1">
                   <a
-                    href={buildNativeSmsUri(activeMessageBody)}
+                    href={buildNativeSmsUri(
+                      activeMessageBody,
+                      selectedItem.booking.localClientPhone
+                    )}
                     title="Telefonunuzun gerçek SMS uygulamasını bu hazır metinle açar"
-                    className="flex-1 min-w-[150px] h-10 px-4 rounded-xl bg-[#0F172A] hover:bg-slate-800 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-sm transition-colors shrink-0"
+                    className="flex-1 min-w-[140px] h-10 px-3.5 rounded-xl bg-[#0F172A] hover:bg-slate-800 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-sm transition-colors shrink-0"
                   >
-                    Telefonla Gerçek SMS Aç
+                    Gerçek SMS Aç
                     <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                  </a>
+
+                  <a
+                    href={buildWhatsAppReminderUrl(
+                      selectedItem.booking.localClientPhone || '',
+                      activeMessageBody
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="WhatsApp uygulamasını bu hatırlatma metniyle açar"
+                    className="h-10 px-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 border border-emerald-200 dark:border-emerald-500/35 text-emerald-800 dark:text-emerald-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors shrink-0"
+                  >
+                    WhatsApp’la Gönder
+                    <ExternalLink className="w-3 h-3" aria-hidden="true" />
                   </a>
 
                   {selectedItem.stage === 'dispatched' ? (
@@ -822,7 +840,7 @@ export default function SmsReminderQueueTab({
                       className="h-10 px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed shrink-0"
                     >
                       <Send className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-                      Gönderildi İşaretle (Simülasyon)
+                      Gönderildi İşaretle
                     </button>
                   )}
 
@@ -856,13 +874,18 @@ export default function SmsReminderQueueTab({
 
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
                   <strong className="font-semibold text-slate-700 dark:text-slate-300">
-                    Telefonla Gerçek SMS Aç
+                    Gerçek SMS Aç
                   </strong>{' '}
-                  cihazınızın mesaj uygulamasını hazır metinle açar.{' '}
+                  ve{' '}
+                  <strong className="font-semibold text-slate-700 dark:text-slate-300">
+                    WhatsApp’la Gönder
+                  </strong>{' '}
+                  doğrudan cihazınızdaki gerçek uygulamayı hazır metinle açar (danışan
+                  telefonu kayıtlıysa alıcı otomatik dolar).{' '}
                   <strong className="font-semibold text-slate-700 dark:text-slate-300">
                     Gönderildi İşaretle
                   </strong>{' '}
-                  yalnızca panel içi takip ve test simülasyonu içindir.
+                  yalnızca panel içi takip içindir.
                 </p>
 
                 <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-start gap-2 text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">

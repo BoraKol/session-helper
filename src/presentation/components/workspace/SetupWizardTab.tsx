@@ -7,6 +7,7 @@ import {
   ChevronUp,
   Copy,
   Download,
+  ExternalLink,
   MessageCircle,
   Plus,
   Save,
@@ -23,6 +24,7 @@ import type {
 } from '@/domain/entities';
 import {
   buildGreetingForConfig,
+  normalizeWhatsAppPhone,
   parseMinutes,
   PRESET_ORDER,
   SECTOR_SHORT_LABELS,
@@ -48,6 +50,7 @@ interface SetupWizardTabProps {
     intentCode: EntryIntentCode,
     activeConfig: BusinessConfig
   ) => Promise<void>;
+  onQrDownloaded?: () => void;
   onNotify: (message: string) => void;
 }
 
@@ -62,6 +65,7 @@ export default function SetupWizardTab({
   onSelectSavedProfile,
   onDeleteSavedProfile,
   onTestIntentInSimulator,
+  onQrDownloaded,
   onNotify,
 }: SetupWizardTabProps) {
   const [draft, setDraft] = useState<BusinessConfig>(() => structuredClone(config));
@@ -229,16 +233,17 @@ export default function SetupWizardTab({
     const cleanedBusiness = draft.businessName.trim();
     const cleanedPractitioner = draft.practitionerName.trim();
     const cleanedAssistant = draft.assistantName?.trim() || 'Mira';
-    const cleanedPhone = draft.whatsappPhone.replace(/\D/g, '');
+    const rawDigits = draft.whatsappPhone.replace(/\D/g, '');
+    const normalizedPhone = normalizeWhatsAppPhone(rawDigits, '');
 
     if (cleanedBusiness.length < 2) {
       setLocalError('Lütfen en az 2 karakterlik bir klinik veya işletme adı girin.');
       businessInputRef.current?.focus();
       return;
     }
-    if (cleanedPhone.length < 10 || cleanedPhone.length > 15) {
+    if (!normalizedPhone) {
       setLocalError(
-        'Lütfen geçerli bir WhatsApp telefon numarası girin (örn. 905321234567).'
+        'Lütfen geçerli bir WhatsApp telefon numarası girin (örn. 05321234567 veya 905321234567).'
       );
       return;
     }
@@ -260,7 +265,7 @@ export default function SetupWizardTab({
           practitionerName: cleanedPractitioner,
           assistantName: cleanedAssistant,
         }),
-        whatsappPhone: cleanedPhone,
+        whatsappPhone: normalizedPhone,
       };
       await onSaveConfig(nextProfile);
       setCreatingNew(false);
@@ -345,15 +350,13 @@ export default function SetupWizardTab({
     ctx.fillText('WhatsApp ile Hızlı Randevu Alın', width / 2, 152);
 
     const qrSize = 320;
+    ctx.imageSmoothingEnabled = false;
     ctx.drawImage(qrCanvas, (width - qrSize) / 2, 182, qrSize, qrSize);
+    ctx.imageSmoothingEnabled = true;
 
     ctx.fillStyle = '#334155';
     ctx.font = '500 15px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText(
-      `+${draft.whatsappPhone.replace(/\D/g, '') || '905321004500'}`,
-      width / 2,
-      548
-    );
+    ctx.fillText(`+${sanitizedPhone}`, width / 2, 548);
     ctx.fillStyle = '#64748B';
     ctx.font = '400 13px "Plus Jakarta Sans", sans-serif';
     ctx.fillText(
@@ -362,29 +365,52 @@ export default function SetupWizardTab({
       584
     );
 
-    const a = document.createElement('a');
-    a.href = card.toDataURL('image/png');
-    a.download = `${draft.sector}-session-helper-masa-karti.png`;
-    a.click();
-    onNotify('Klinik masa kartı indirildi.');
+    const filename = `${draft.sector}-session-helper-masa-karti.png`;
+    const triggerDownload = (href: string, revokeAfter: boolean) => {
+      const a = document.createElement('a');
+      a.href = href;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      if (revokeAfter) {
+        window.setTimeout(() => URL.revokeObjectURL(href), 250);
+      }
+      onQrDownloaded?.();
+      onNotify('Klinik masa kartı indirildi.');
+    };
+
+    if (typeof card.toBlob === 'function') {
+      card.toBlob((blob) => {
+        if (blob) {
+          triggerDownload(URL.createObjectURL(blob), true);
+        } else {
+          triggerDownload(card.toDataURL('image/png'), false);
+        }
+      }, 'image/png');
+    } else {
+      triggerDownload(card.toDataURL('image/png'), false);
+    }
   }
 
-  const sanitizedPhone = draft.whatsappPhone.replace(/\D/g, '') || '905321004500';
+  const sanitizedPhone = normalizeWhatsAppPhone(draft.whatsappPhone);
+  const clinicDisplayName = draft.businessName.trim() || 'Kliniğiniz';
   const qrDeepLink = `https://wa.me/${sanitizedPhone}?text=${encodeURIComponent(
-    `Merhaba ${draft.businessName}, klinik QR kodundan randevu planlamak istiyorum.`
+    `Merhaba ${clinicDisplayName}, klinik QR kodundan randevu planlamak istiyorum.`
   )}`;
   const onlineDeepLink = `https://wa.me/${sanitizedPhone}?text=${encodeURIComponent(
-    `Merhaba ${draft.businessName}, web sitenizden yazıyorum. Online ön görüşme için müsait saatleri öğrenebilir miyim?`
+    `Merhaba ${clinicDisplayName}, web sitenizden yazıyorum. Online ön görüşme için müsait saatleri öğrenebilir miyim?`
   )}`;
   const missedCallDeepLink = `https://wa.me/${sanitizedPhone}?text=${encodeURIComponent(
-    `Merhaba ${draft.businessName}, cevapsız çağrı SMS bağlantısından ulaşıyorum. Uygun randevu saatlerini görebilir miyim?`
+    `Merhaba ${clinicDisplayName}, cevapsız çağrı SMS bağlantısından ulaşıyorum. Uygun randevu saatlerini görebilir miyim?`
   )}`;
 
   const origin =
     typeof window !== 'undefined'
       ? window.location.origin
       : 'https://session-helper.vercel.app';
-  const widgetSnippet = `<script src="${origin}/widget.js" data-business="${draft.sector}" data-wa="${sanitizedPhone}" data-intent="ONLINE_ON_GORUSME" async></script>`;
+  const safeAttrBusiness = clinicDisplayName.replace(/"/g, '&quot;');
+  const widgetSnippet = `<script src="${origin}/widget.js" data-business="${safeAttrBusiness}" data-wa="${sanitizedPhone}" async></script>`;
 
   return (
     <div className="space-y-6">
@@ -911,7 +937,8 @@ export default function SetupWizardTab({
                 >
                   <QRCodeCanvas
                     value={qrDeepLink}
-                    size={124}
+                    size={256}
+                    style={{ width: 124, height: 124 }}
                     level="M"
                     fgColor="#0F172A"
                     bgColor="#FFFFFF"
@@ -938,6 +965,16 @@ export default function SetupWizardTab({
                     <Download className="w-3.5 h-3.5" aria-hidden="true" />
                     Masa Kartını İndir
                   </button>
+                  <a
+                    href={qrDeepLink}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="QR kodunun açacağı gerçek WhatsApp bağlantısını yeni sekmede test edin"
+                    className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium inline-flex items-center gap-1 transition-colors"
+                  >
+                    WhatsApp’ta Aç
+                    <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                  </a>
                   <button
                     type="button"
                     disabled={busy}
@@ -949,7 +986,7 @@ export default function SetupWizardTab({
                     }
                     className="px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 border border-emerald-200/80 dark:border-emerald-500/35 text-emerald-800 dark:text-emerald-300 text-xs font-medium transition-colors cursor-pointer disabled:opacity-50"
                   >
-                    QR’ı Dene
+                    Simülatörde Dene
                   </button>
                 </div>
               </div>

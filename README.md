@@ -29,7 +29,9 @@ Psikolojik danışmanlık, diyetisyen, fizyoterapi ve bireysel hizmet işletmele
   - Tek mesajla veya tek tıkla **Unutulma Hakkı (KVKK Madde 7)** — oturum, mesaj, randevu ve SMS kuyruğunun kalıcı silinmesi.
   - Tarayıcı içi **Web Crypto API (`AES-256-GCM`, `SHA-256`, `PBKDF2`)** ile yerel şifreleme.
 - **Canlı Uzman Paneli ve Devralma (Human Takeover):** Randevuları uzman veya isimsiz takvim görünümünde filtreleyin, tek tuşla asistanı duraklatıp sohbeti canlı olarak devralın ve gizlilik denetim günlüğünü izleyin.
-- **24 Saatlik SMS Hatırlatma Kuyruğu:** Onaylı randevuları 24 saatlik pencereye göre sınıflandırır; gerçek zamanlı **GSM-7 / UCS-2** karakter ve SMS parça hesabı yapar, cihazın yerleşik `sms:` uygulaması ve yerel gönderim makbuzu ile ücretsiz çalışır.
+- **24 Saatlik Otomatik E-posta & Tek Tıkla SMS/WhatsApp Hatırlatma:** Danışan e-postası eklenen onaylı randevular için **Resend Ücretsiz Katman + Vercel Hobby Günlük Cron** ile arka planda insansız 24 saat öncesi KVKK uyumlu e-posta hatırlatması gönderir; ayrıca GSM-7 / UCS-2 segment hesabıyla cihazın yerleşik `sms:` veya `wa.me` uygulaması üzerinden ücretsiz tek tıkla gönderim sunar.
+- **Şifremi Unuttum & E-posta Doğrulama:** Tek kullanımlık (SHA-256 özetli) 30 dakikalık şifre sıfırlama ve 24 saatlik e-posta doğrulama akışları Resend Ücretsiz Katman (ayda 3.000 e-posta) ile sıfır maliyetle çalışır.
+- **Opsiyonel İnsansız WhatsApp Webhook'u (Meta Cloud API 24s Ücretsiz Pencere):** Kendi Meta WhatsApp Business hesabını bağlamak isteyen klinikler için müşteri başlatmalı mesajlara ücretsiz 24 saatlik servis penceresinde KVKK korumalı + Adaptif Gemini otomatik yanıt veren `/api/webhooks/whatsapp` uç noktası hazır gelir.
 - **Özelleştirilebilir Mesaj Şablonları:** Dinamik değişkenlerle (`{klinik_adi}`, `{uzman_adi}`, `{hizmet_adi}`, `{tarih}`, `{saat}`, `{gorusme_baglantisi}`) WhatsApp hatırlatma metinlerini düzenleyin ve canlı önizleyin.
 - **Kurulum Sihirbazı, Masa QR Kartı ve Statik Web Widget:** Çoklu klinik profili oluşturun, bekleme salonu için yüksek çözünürlüklü **PNG Masa QR Kartı** indirin, standart **RFC 5545 `.ics`** (tekil & toplu) veya ücretsiz **Google Takvim** bağlantıları oluşturun ve sitenize tek satırlık `/widget.js` butonu ekleyin.
 - **Web ve Mobil Uyumlu Responsive Tasarım:** Mobil (`320px+`), tablet ve geniş masaüstü ekranlar için optimize edilmiş koyu/açık/sistem temalı modern arayüz.
@@ -42,20 +44,23 @@ Proje, bağımlılık yönü her zaman iç katmana (`Presentation → Applicatio
 
 ```text
 session-helper/
-├── api/                                 # Ücretsiz Vercel Serverless API Uç Noktaları (7 fonksiyon — Hobby limiti: 12)
-│   ├── health.ts                        # GET /api/health — Neon DB + Adaptif Gemini durum kontrolü
+├── api/                                 # Ücretsiz Vercel Serverless API Uç Noktaları (11 fonksiyon — Hobby limiti: 12)
+│   ├── health.ts                        # GET /api/health — Neon DB, Adaptif Gemini, Resend & WhatsApp durum kontrolü
 │   ├── workspace.ts                     # GET/PUT/DELETE /api/workspace — Sahip izoleli, şifreli çalışma alanı CRUD
 │   ├── ai/chat.ts                       # POST /api/ai/chat — Yoğunluk tabanlı adaptif Gemini (>= 3.5-flash) uç noktası
-│   └── auth/                            # POST register/login/logout, GET me — HttpOnly imzalı çerez oturumu
+│   ├── auth/                            # register, login, logout, me, password-reset, verify-email (HttpOnly çerez + tek kullanımlık token)
+│   ├── cron/reminders.ts                # GET /api/cron/reminders — Vercel Hobby günlük cron ile 24s öncesi otomatik e-posta hatırlatması
+│   └── webhooks/whatsapp.ts             # GET/POST /api/webhooks/whatsapp — Meta Cloud API ücretsiz 24s müşteri yanıt webhook'u
 ├── server/                              # Backend Çekirdek Katmanı (Vercel'de endpoint olarak yayınlanmaz)
 │   ├── gemini-router.ts                 # Yoğunluk ölçen (low/medium/high) adaptif model yönlendirici + Circuit Breaker (>= gemini-3.5-flash)
 │   ├── gemini-service.ts                # Resmi @google/genai SDK + yapısal JSON çıktılı KVKK korumalı sohbet servisi
+│   ├── email-service.ts                 # Resend REST API (sıfır ek paket) — şifre sıfırlama, doğrulama ve 24s randevu hatırlatma şablonları
 │   ├── rate-limit.ts                    # Bellek sınırlı IP bazlı hız sınırlayıcı (ücretsiz kota koruması)
 │   ├── db.ts                            # @neondatabase/serverless istemcisi + otomatik idempotent tablo kurulumu
 │   ├── crypto.ts                        # Node scrypt parola özetleme, HMAC-SHA256 oturum, AES-256-GCM DB PII şifreleme
 │   ├── http.ts                          # Web Standard Request/Response, çerez, gövde boyut limiti ve CSRF koruması
-│   ├── repositories.ts                  # Parametreli (SQLi korumalı) PostgreSQL kullanıcı & çalışma alanı depoları
-│   └── env.ts                           # DATABASE_URL / GEMINI_API_KEY / SESSION_SECRET / DATA_ENCRYPTION_KEY çözücü
+│   ├── repositories.ts                  # Parametreli (SQLi korumalı) PostgreSQL kullanıcı, token, cron idempotency & çalışma alanı depoları
+│   └── env.ts                           # Tüm ücretsiz katman ortam değişkenleri çözücü
 ├── db/
 │   └── schema.sql                       # Neon PostgreSQL tablo şeması (ilk istekte otomatik de oluşturulur)
 ├── public/
@@ -221,8 +226,14 @@ git push -u origin main
 | `GEMINI_API_KEY` | AI modu için evet | Google AI Studio Ücretsiz Katman anahtarı (`aistudio.google.com/apikey`); yoksa Web Worker motoru devreye girer |
 | `GEMINI_MODEL_POOL` | Hayır | Özel model havuzu (yüksekten düşüğe virgülle ayrılmış; `gemini-3.5-flash` altı otomatik engellenir) |
 | `SESSION_SECRET` | Önerilen | `HttpOnly` HMAC-SHA256 oturum çerezi imzalama anahtarı (en az 32 hex karakter) |
-| `DATA_ENCRYPTION_KEY` | Önerilen | Veritabanında `localClientName` PII alanları için sunucu tarafı `AES-256-GCM` anahtarı |
+| `DATA_ENCRYPTION_KEY` | Önerilen | Veritabanında `localClientName`, `localClientPhone`, `localClientEmail` PII alanları için sunucu tarafı `AES-256-GCM` anahtarı |
+| `RESEND_API_KEY` | E-posta akışları için | [resend.com](https://resend.com) ücretsiz anahtarı (ayda 3.000 e-posta, kredi kartsız) — Şifremi Unuttum, E-posta Doğrulama ve 24s otomatik hatırlatma |
+| `EMAIL_FROM` | Hayır | Gönderici adresi (varsayılan `Session Helper <onboarding@resend.dev>`; tüm alıcılara göndermek için Resend'de doğrulanmış alan adınızı girin) |
+| `CRON_SECRET` | Otomatik hatırlatma için | Vercel Hobby günlük cron (`0 6 * * *` → `/api/cron/reminders`) yetkilendirme anahtarı (32 rastgele hex karakter) |
+| `WHATSAPP_VERIFY_TOKEN` / `WHATSAPP_ACCESS_TOKEN` / `WHATSAPP_PHONE_NUMBER_ID` / `WHATSAPP_APP_SECRET` | Hayır | Opsiyonel Meta WhatsApp Cloud API bilgileri — müşteri başlatmalı ücretsiz 24 saat servis penceresinde otomatik yanıtı açar; boşsa pasif kalır |
 | `VITE_LOG_LEVEL` | Hayır | İstemci log seviyesi (`debug \| info \| warn \| error \| silent`, üretimde varsayılan `warn`) |
+
+> **₺0 Maliyet Şeffaflık Notu:** GSM operatörlerinin tamamı insansız SMS gönderimini ücretlendirdiği ve Meta işletme başlatmalı WhatsApp şablonlarını ücretlendirdiği için, arka planda **tamamen ücretsiz** çalışan insansız 24 saat hatırlatma kanalı **Resend Ücretsiz E-posta + Vercel Hobby Günlük Cron** olarak tasarlanmıştır. Ayrıca danışanın kendisinin mesaj attığı durumlarda Meta WhatsApp Cloud API'nin **ücretsiz 24 saatlik servis penceresi** `/api/webhooks/whatsapp` üzerinden desteklenir. Daha sık cron kontrolü isteyenler ücretsiz `cron-job.org` servisini `Authorization: Bearer <CRON_SECRET>` başlığıyla `/api/cron/reminders` adresine yönlendirebilir.
 
 ---
 

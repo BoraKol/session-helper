@@ -118,6 +118,12 @@ export class LocalWorkspaceRepository implements IWorkspaceRepository {
       snapshot.bookings.map(async (b) => ({
         ...b,
         localClientName: await this.crypto.encryptPii(b.localClientName),
+        ...(b.localClientPhone
+          ? { localClientPhone: await this.crypto.encryptPii(b.localClientPhone) }
+          : {}),
+        ...(b.localClientEmail
+          ? { localClientEmail: await this.crypto.encryptPii(b.localClientEmail) }
+          : {}),
       }))
     );
     const encryptedReminders = await Promise.all(
@@ -148,6 +154,12 @@ export class LocalWorkspaceRepository implements IWorkspaceRepository {
       snapshot.bookings.map(async (b) => ({
         ...b,
         localClientName: await this.crypto.decryptPii(b.localClientName),
+        ...(b.localClientPhone
+          ? { localClientPhone: await this.crypto.decryptPii(b.localClientPhone) }
+          : {}),
+        ...(b.localClientEmail
+          ? { localClientEmail: await this.crypto.decryptPii(b.localClientEmail) }
+          : {}),
       }))
     );
     const decryptedReminders = await Promise.all(

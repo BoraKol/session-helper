@@ -22,10 +22,13 @@ import {
   buildGreetingForConfig,
   buildSample24hBookings,
   calculateSmsMetrics,
+  createZeroPiiBooking,
   ENTRY_TRIGGERS,
   generateSafeId,
+  getAvailableSlots,
   getDefaultReminderTemplates,
   maskPhoneForDisplay,
+  normalizeWhatsAppPhone,
   PRESET_ORDER,
   presetClinicId,
   sanitizeBusinessConfig,
@@ -50,28 +53,38 @@ function sortClinics(list: StoredClinicProfile[]): StoredClinicProfile[] {
   });
 }
 
+function belongsToClinic(
+  itemClinicId: string | undefined,
+  targetClinicId: string
+): boolean {
+  const effective = itemClinicId || presetClinicId('psychology');
+  return effective === targetClinicId;
+}
+
 function withUpdatedPendingGreeting(
   sessions: ChatSession[],
   activeSessionId: string,
-  clinic: BusinessConfig
+  clinic: StoredClinicProfile
 ): ChatSession[] {
   const greeting = clinic.greetingMessage?.trim() || buildGreetingForConfig(clinic);
   return sessions.map((session) => {
+    const isDemo = session.sessionId === DEMO_SESSION_ID;
+    const base = isDemo ? { ...session, clinicId: clinic.id } : session;
     if (
-      session.sessionId !== activeSessionId ||
-      session.consentStatus !== 'PENDING_CONSENT'
+      base.sessionId !== activeSessionId ||
+      base.consentStatus !== 'PENDING_CONSENT'
     ) {
-      return session;
+      return base;
     }
-    const lastGateIdx = [...session.messages]
+    const lastGateIdx = [...base.messages]
       .reverse()
       .findIndex((m) => m.sender === 'ai' && m.kvkkGate);
-    if (lastGateIdx < 0) return session;
-    const realIdx = session.messages.length - 1 - lastGateIdx;
-    const updatedMessages = session.messages.map((m, idx) =>
+    if (lastGateIdx < 0) return base;
+    const realIdx = base.messages.length - 1 - lastGateIdx;
+    const updatedMessages = base.messages.map((m, idx) =>
       idx === realIdx ? { ...m, text: greeting, timestamp: new Date().toISOString() } : m
     );
-    return { ...session, messages: updatedMessages };
+    return { ...base, messages: updatedMessages };
   });
 }
 
@@ -215,9 +228,23 @@ export class WorkspaceUseCases {
         ? presetClinicId('psychology')
         : snapshot.pointers.activeClinicId;
 
+    const bookings = snapshot.bookings.filter(
+      (b) => !belongsToClinic(b.clinicId, clinicId)
+    );
+    const smsReminders = snapshot.smsReminders.filter(
+      (r) => !belongsToClinic(r.clinicId, clinicId)
+    );
+    const sessions = snapshot.sessions.filter(
+      (s) =>
+        s.sessionId === DEMO_SESSION_ID || !belongsToClinic(s.clinicId, clinicId)
+    );
+
     const next: WorkspaceSnapshot = {
       ...snapshot,
       clinics,
+      bookings,
+      smsReminders,
+      sessions,
       pointers: { ...snapshot.pointers, activeClinicId: nextActiveId },
       updatedAt: new Date().toISOString(),
     };
@@ -250,10 +277,13 @@ export class WorkspaceUseCases {
     voiceNote?: VoiceNoteMeta;
   }): Promise<{ snapshot: WorkspaceSnapshot; createdBooking?: BookingRecord }> {
     const { snapshot, clinic, session, text, voiceNote } = params;
+    const clinicBookings = snapshot.bookings.filter((b) =>
+      belongsToClinic(b.clinicId, clinic.id)
+    );
     const result = await this.compute.processClientMessage({
       config: clinic,
       session,
-      bookings: snapshot.bookings,
+      bookings: clinicBookings,
       text,
       voiceNote,
       nowISO: new Date().toISOString(),
@@ -727,9 +757,11 @@ export class WorkspaceUseCases {
     if (!target || target.status === nextStatus) return snapshot;
 
     if (nextStatus === 'Onaylandı') {
+      const targetClinic = target.clinicId || presetClinicId('psychology');
       const conflict = snapshot.bookings.find(
         (b) =>
           b.id !== bookingId &&
+          belongsToClinic(b.clinicId, targetClinic) &&
           b.status === 'Onaylandı' &&
           b.date === target.date &&
           b.startTime === target.startTime
@@ -789,5 +821,140 @@ export class WorkspaceUseCases {
 
     await this.repo.save(next);
     return next;
+  }
+
+  public async createManualBooking(params: {
+    snapshot: WorkspaceSnapshot;
+    clinic: StoredClinicProfile;
+    clientName: string;
+    clientPhone?: string;
+    clientEmail?: string;
+    serviceId: string;
+    mode: 'Online' | 'Yüz Yüze';
+    date: string;
+    startTime: string;
+    note?: string;
+  }): Promise<{ snapshot: WorkspaceSnapshot; createdBooking: BookingRecord }> {
+    const { snapshot, clinic, mode, date, startTime } = params;
+    const clientName = params.clientName.trim();
+    if (clientName.length < 2) {
+      throw new Error('Lütfen danışan adını ve soyadını girin.');
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      throw new Error('Lütfen geçerli bir randevu tarihi seçin.');
+    }
+    if (!/^\d{2}:\d{2}$/.test(startTime)) {
+      throw new Error('Lütfen geçerli bir randevu saati seçin.');
+    }
+
+    const service =
+      clinic.services.find((s) => s.id === params.serviceId) ??
+      clinic.services[0];
+    if (!service) {
+      throw new Error('Randevu için geçerli bir hizmet bulunamadı.');
+    }
+
+    const clinicBookings = snapshot.bookings.filter((b) =>
+      belongsToClinic(b.clinicId, clinic.id)
+    );
+    const freeSlots = getAvailableSlots({
+      config: clinic,
+      date,
+      durationMinutes: service.durationMinutes,
+      existingBookings: clinicBookings,
+    });
+    const isSlotFree = freeSlots.some((slot) => slot.startTime === startTime);
+    if (!isSlotFree) {
+      throw new Error(
+        'Seçilen saat bu klinikte dolu veya çalışma saatleri dışında. Lütfen başka bir müsait saat seçin.'
+      );
+    }
+
+    const rawPhoneDigits = (params.clientPhone || '').replace(/\D/g, '');
+    const normalizedPhone = rawPhoneDigits
+      ? normalizeWhatsAppPhone(rawPhoneDigits, '')
+      : '';
+    if (rawPhoneDigits && !normalizedPhone) {
+      throw new Error(
+        'Lütfen geçerli bir telefon numarası girin (örn. 05321234567) veya boş bırakın.'
+      );
+    }
+
+    const cleanedEmail = (params.clientEmail || '').trim().toLowerCase();
+    if (cleanedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanedEmail)) {
+      throw new Error(
+        'Lütfen geçerli bir danışan e-posta adresi girin veya boş bırakın.'
+      );
+    }
+
+    const nowISO = new Date().toISOString();
+    const phoneForHash = normalizedPhone || `manual-${generateSafeId('p')}`;
+    const hashedPhone = await this.crypto.sha256Hex(
+      `session-helper:${snapshot.ownerId}:${phoneForHash}`
+    );
+    const displayPhoneMasked = normalizedPhone
+      ? maskPhoneForDisplay(normalizedPhone)
+      : 'Telefon girilmedi';
+
+    const sessionId = generateSafeId('sess');
+    const createdBooking = createZeroPiiBooking({
+      config: clinic,
+      service,
+      mode,
+      date,
+      startTime,
+      sessionId,
+      hashedPhone,
+      localClientName: clientName,
+      localClientPhone: normalizedPhone || undefined,
+      localClientEmail: cleanedEmail || undefined,
+      intakeAnswers: {
+        Kayıt: 'Uzman tarafından eklendi',
+        ...(params.note?.trim() ? { Not: params.note.trim().slice(0, 120) } : {}),
+      },
+      nowISO,
+    });
+
+    const newSession: ChatSession = {
+      sessionId,
+      clinicId: clinic.id,
+      hashedPhone,
+      displayPhoneMasked,
+      localClientName: clientName,
+      consentStatus: 'CONSENT_GRANTED',
+      consentTimestamp: nowISO,
+      humanTakeover: true,
+      intakeAnswers: createdBooking.intakeAnswers,
+      messages: [
+        {
+          id: generateSafeId('m'),
+          sender: 'system',
+          text: `${date} ${startTime} · ${service.name} (${mode}) randevusu uzman tarafından takvime eklendi.`,
+          timestamp: nowISO,
+        },
+      ],
+      updatedAt: nowISO,
+    };
+
+    const auditEntry: AuditLogEntry = {
+      id: generateSafeId('log'),
+      timestamp: nowISO,
+      eventType: 'TAKVIM_SIFIR_PII',
+      hashedSessionRef: shortHashRef(hashedPhone),
+      summary: `Manuel randevu eklendi (${createdBooking.zeroPiiCalendarTitle})`,
+      detail: `${date} ${startTime} · ${clinic.businessName}`,
+      severity: 'success',
+    };
+
+    const next: WorkspaceSnapshot = {
+      ...snapshot,
+      sessions: [newSession, ...snapshot.sessions],
+      bookings: [createdBooking, ...snapshot.bookings],
+      auditLogs: [auditEntry, ...snapshot.auditLogs].slice(0, 60),
+      updatedAt: nowISO,
+    };
+
+    await this.repo.save(next);
+    return { snapshot: next, createdBooking };
   }
 }

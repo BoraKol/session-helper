@@ -8,7 +8,10 @@ import type {
   SmsQueueSummary,
   SmsReminderRecord,
 } from '../entities';
-import { detectSensitiveMedicalContent } from './privacy-guard';
+import {
+  detectSensitiveMedicalContent,
+  normalizeWhatsAppPhone,
+} from './privacy-guard';
 import {
   getDefaultReminderTemplates,
   renderReminderPreview,
@@ -429,7 +432,7 @@ export function buildSample24hBookings(
       zeroPiiCalendarTitle: `${firstService.name} (${mode1}) · İsim Gizli`,
       calendarProvider: 'Yerel Takvim (.ics)',
       meetingLink:
-        mode1 === 'Online' ? 'https://meet.google.com/rnv-4821-tr' : undefined,
+        mode1 === 'Online' ? 'https://meet.google.com/new' : undefined,
       intakeAnswers: {},
       createdAt: new Date(now.getTime() - 2 * 60 * 60 * 1000).toISOString(),
     },
@@ -451,7 +454,7 @@ export function buildSample24hBookings(
       zeroPiiCalendarTitle: `${secondService.name} (${mode2}) · İsim Gizli`,
       calendarProvider: 'Yerel Takvim (.ics)',
       meetingLink:
-        mode2 === 'Online' ? 'https://meet.google.com/rnv-5190-tr' : undefined,
+        mode2 === 'Online' ? 'https://meet.google.com/new' : undefined,
       intakeAnswers: {},
       createdAt: new Date(now.getTime() - 4 * 60 * 60 * 1000).toISOString(),
     },
@@ -473,7 +476,7 @@ export function buildSample24hBookings(
       zeroPiiCalendarTitle: `${firstService.name} (${mode1}) · İsim Gizli`,
       calendarProvider: 'Yerel Takvim (.ics)',
       meetingLink:
-        mode1 === 'Online' ? 'https://meet.google.com/rnv-6034-tr' : undefined,
+        mode1 === 'Online' ? 'https://meet.google.com/new' : undefined,
       intakeAnswers: {},
       createdAt: new Date(now.getTime() - 6 * 60 * 60 * 1000).toISOString(),
     },
@@ -484,9 +487,17 @@ export function buildSample24hBookings(
 
 /**
  * 100% Free native SMS URI (works directly from phone/desktop Messages app, zero paid gateway).
+ * Pre-fills recipient phone when available for 1-click real dispatch.
  */
-export function buildNativeSmsUri(messageBody: string): string {
-  return `sms:?body=${encodeURIComponent(messageBody)}`;
+export function buildNativeSmsUri(
+  messageBody: string,
+  recipientPhone?: string
+): string {
+  const digits = recipientPhone
+    ? normalizeWhatsAppPhone(recipientPhone, '')
+    : '';
+  const target = digits ? `+${digits}` : '';
+  return `sms:${target}?body=${encodeURIComponent(messageBody)}`;
 }
 
 /**
@@ -496,7 +507,7 @@ export function buildWhatsAppReminderUrl(
   clinicPhone: string,
   messageBody: string
 ): string {
-  const digits = clinicPhone.replace(/\D/g, '');
-  const base = digits.length >= 10 ? `https://wa.me/${digits}` : 'https://wa.me/';
+  const digits = normalizeWhatsAppPhone(clinicPhone, '');
+  const base = digits ? `https://wa.me/${digits}` : 'https://wa.me/';
   return `${base}?text=${encodeURIComponent(messageBody)}`;
 }

@@ -24,6 +24,7 @@ import type {
   WorkspaceSnapshot,
 } from '@/domain/entities';
 import type { AiRuntimeStatus, StorageMode } from '@/domain/ports';
+import { DEMO_SESSION_ID } from '@/application/workspace-initializer';
 import { buildSmsReminderQueue, presetClinicId } from '@/domain/services';
 
 export type WorkspaceTab =
@@ -41,6 +42,7 @@ interface WorkspaceContextValue {
   workerMode: 'worker' | 'main-fallback';
   storageMode: StorageMode;
   aiStatus: AiRuntimeStatus;
+  emailEnabled: boolean;
   activeTab: WorkspaceTab;
   setActiveTab: (tab: WorkspaceTab) => void;
   createProfileSignal: number;
@@ -94,6 +96,18 @@ interface WorkspaceContextValue {
     bookingId: string,
     nextStatus: 'Onaylandı' | 'İptal Edildi'
   ) => Promise<void>;
+  createManualBooking: (input: {
+    clientName: string;
+    clientPhone?: string;
+    clientEmail?: string;
+    serviceId: string;
+    mode: 'Online' | 'Yüz Yüze';
+    date: string;
+    startTime: string;
+    note?: string;
+  }) => Promise<BookingRecord | undefined>;
+  resendVerificationEmail: () => Promise<void>;
+  refreshUserSession: () => Promise<void>;
 }
 
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
@@ -139,6 +153,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   } = appContainer;
   const [storageMode, setStorageMode] = useState<StorageMode>(backendStatus.mode);
   const [aiStatus, setAiStatus] = useState<AiRuntimeStatus>(backendStatus.aiStatus);
+  const [emailEnabled, setEmailEnabled] = useState<boolean>(
+    backendStatus.emailEnabled
+  );
 
   const notify = useCallback((message: string) => {
     setToastMessage(message);
@@ -168,6 +185,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       if (active) {
         setStorageMode(resolvedMode);
         setAiStatus(backendStatus.aiStatus);
+        setEmailEnabled(backendStatus.emailEnabled);
       }
 
       const existing = await authRepository.getCurrentUser();
@@ -245,20 +263,41 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     );
   }, [clinics, snapshot?.pointers.activeClinicId]);
 
-  const sessions = useMemo(() => snapshot?.sessions ?? [], [snapshot?.sessions]);
-  const activeSessionId = useMemo(
-    () => snapshot?.pointers.activeSessionId || sessions[0]?.sessionId || '',
-    [snapshot?.pointers.activeSessionId, sessions]
-  );
+  const defaultClinicId = presetClinicId('psychology');
+  const activeClinicId = activeClinic?.id ?? defaultClinicId;
+
+  const sessions = useMemo(() => {
+    const all = snapshot?.sessions ?? [];
+    return all.filter(
+      (s) =>
+        s.sessionId === DEMO_SESSION_ID ||
+        (s.clinicId || defaultClinicId) === activeClinicId
+    );
+  }, [snapshot?.sessions, activeClinicId, defaultClinicId]);
+
+  const activeSessionId = useMemo(() => {
+    const ptr = snapshot?.pointers.activeSessionId;
+    if (ptr && sessions.some((s) => s.sessionId === ptr)) {
+      return ptr;
+    }
+    return sessions[0]?.sessionId || '';
+  }, [snapshot?.pointers.activeSessionId, sessions]);
+
   const activeSession = useMemo(
     () => sessions.find((s) => s.sessionId === activeSessionId) ?? sessions[0] ?? null,
     [sessions, activeSessionId]
   );
-  const bookings = useMemo(() => snapshot?.bookings ?? [], [snapshot?.bookings]);
-  const smsReminders = useMemo(
-    () => snapshot?.smsReminders ?? [],
-    [snapshot?.smsReminders]
-  );
+
+  const bookings = useMemo(() => {
+    const all = snapshot?.bookings ?? [];
+    return all.filter((b) => (b.clinicId || defaultClinicId) === activeClinicId);
+  }, [snapshot?.bookings, activeClinicId, defaultClinicId]);
+
+  const smsReminders = useMemo(() => {
+    const all = snapshot?.smsReminders ?? [];
+    return all.filter((r) => (r.clinicId || defaultClinicId) === activeClinicId);
+  }, [snapshot?.smsReminders, activeClinicId, defaultClinicId]);
+
   const auditLogs = useMemo(() => snapshot?.auditLogs ?? [], [snapshot?.auditLogs]);
 
   const activeBookingsCount = useMemo(
@@ -594,6 +633,54 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [snapshot, runAction, workspaceUseCases, notify]
   );
 
+  const createManualBooking = useCallback(
+    async (input: {
+      clientName: string;
+      clientPhone?: string;
+      clientEmail?: string;
+      serviceId: string;
+      mode: 'Online' | 'Yüz Yüze';
+      date: string;
+      startTime: string;
+      note?: string;
+    }) => {
+      if (!snapshot || !activeClinic) return undefined;
+      return runAction(async () => {
+        const res = await workspaceUseCases.createManualBooking({
+          snapshot,
+          clinic: activeClinic,
+          ...input,
+        });
+        setSnapshot(res.snapshot);
+        notify(
+          `${res.createdBooking.localClientName} için ${res.createdBooking.startTime} randevusu eklendi.`
+        );
+        return res.createdBooking;
+      }, 'Randevu oluşturulamadı.');
+    },
+    [snapshot, activeClinic, runAction, workspaceUseCases, notify]
+  );
+
+  const resendVerificationEmail = useCallback(async () => {
+    await runAction(async () => {
+      const res = await backendStatus.requestJson<{ message?: string }>(
+        '/api/auth/verify-email',
+        {
+          method: 'POST',
+          body: JSON.stringify({ action: 'resend' }),
+        }
+      );
+      notify(res.message || 'Doğrulama bağlantısı e-posta adresinize gönderildi.');
+    }, 'Doğrulama e-postası gönderilemedi.').catch(() => {});
+  }, [backendStatus, runAction, notify]);
+
+  const refreshUserSession = useCallback(async () => {
+    const fresh = await authRepository.getCurrentUser();
+    if (fresh) {
+      setUser(fresh);
+    }
+  }, [authRepository]);
+
   const value = useMemo<WorkspaceContextValue>(
     () => ({
       authReady,
@@ -603,6 +690,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       workerMode: computeEngine.mode,
       storageMode,
       aiStatus,
+      emailEnabled,
       activeTab,
       setActiveTab,
       createProfileSignal,
@@ -643,6 +731,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       seedSample24hBookings,
       markBookingsSynced,
       updateBookingStatus,
+      createManualBooking,
+      resendVerificationEmail,
+      refreshUserSession,
     }),
     [
       authReady,
@@ -652,6 +743,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       computeEngine.mode,
       storageMode,
       aiStatus,
+      emailEnabled,
       activeTab,
       createProfileSignal,
       openAddClinic,
@@ -691,6 +783,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       seedSample24hBookings,
       markBookingsSynced,
       updateBookingStatus,
+      createManualBooking,
+      resendVerificationEmail,
+      refreshUserSession,
     ]
   );
 

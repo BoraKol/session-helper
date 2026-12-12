@@ -6,6 +6,7 @@ import { cn } from '@/presentation/utils/formatters';
 interface QuickStartBannerProps {
   hasSavedProfile: boolean;
   hasBookings: boolean;
+  hasDownloadedQr: boolean;
   onAddClinic: () => void;
   onSelectTab: (tab: WorkspaceTab) => void;
   onDismiss: () => void;
@@ -14,6 +15,7 @@ interface QuickStartBannerProps {
 export const QuickStartBanner = memo(function QuickStartBanner({
   hasSavedProfile,
   hasBookings,
+  hasDownloadedQr,
   onAddClinic,
   onSelectTab,
   onDismiss,
@@ -81,12 +83,30 @@ export const QuickStartBanner = memo(function QuickStartBanner({
         <button
           type="button"
           onClick={() => onSelectTab('wizard')}
-          className="inline-flex items-center gap-1.5 text-slate-700 dark:text-slate-300 hover:text-[#0F172A] dark:hover:text-slate-50 font-medium transition-colors cursor-pointer whitespace-nowrap"
+          className={cn(
+            'inline-flex items-center gap-1.5 font-medium transition-colors cursor-pointer whitespace-nowrap',
+            hasDownloadedQr
+              ? 'text-emerald-700 dark:text-emerald-400'
+              : 'text-slate-700 dark:text-slate-300 hover:text-[#0F172A] dark:hover:text-slate-50'
+          )}
         >
-          <span className="w-4 h-4 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 inline-flex items-center justify-center text-[10px] font-bold shrink-0">
-            3
+          <span
+            className={cn(
+              'w-4 h-4 rounded-full inline-flex items-center justify-center text-[10px] font-bold shrink-0',
+              hasDownloadedQr
+                ? 'bg-emerald-600 dark:bg-emerald-500 text-white dark:text-slate-950'
+                : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+            )}
+          >
+            {hasDownloadedQr ? (
+              <Check className="w-2.5 h-2.5" aria-hidden="true" />
+            ) : (
+              '3'
+            )}
           </span>
-          <span>Masa QR kartını indirin</span>
+          <span className={hasDownloadedQr ? 'line-through opacity-75' : ''}>
+            Masa QR kartını indirin
+          </span>
         </button>
       </div>
 

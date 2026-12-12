@@ -4,7 +4,11 @@ import { WorkspaceUseCases } from '../src/application/use-cases/workspace-use-ca
 import { WorkerComputeEngine } from '../src/application/workers/worker-client';
 import type { WorkspaceSnapshot } from '../src/domain/entities';
 import type { IWorkspaceRepository } from '../src/domain/ports';
-import { isEncryptedPii, SECTOR_TEMPLATES } from '../src/domain/services';
+import {
+  buildNativeSmsUri,
+  isEncryptedPii,
+  SECTOR_TEMPLATES,
+} from '../src/domain/services';
 import { WebCryptoService } from '../src/infrastructure/crypto/web-crypto-service';
 import { AppLogger } from '../src/infrastructure/logging/logger';
 import {
@@ -160,6 +164,53 @@ test('use-cases: cancelling a booking frees the slot and restoring blocks confli
     restored.bookings.find((b) => b.id === firstBooking.id)?.status,
     'Onaylandı'
   );
+
+  // Manual booking creation + conflict protection + multi-clinic isolation
+  const clinicA = restored.clinics[0];
+  const clinicB = restored.clinics[1];
+  const manualA = await uc.createManualBooking({
+    snapshot: restored,
+    clinic: clinicA,
+    clientName: 'Deniz Aksoy',
+    clientPhone: '0532 456 78 90',
+    serviceId: clinicA.services[0].id,
+    mode: 'Online',
+    date: '2026-12-20',
+    startTime: clinicA.workStart,
+  });
+  assert.equal(manualA.createdBooking.localClientPhone, '905324567890');
+  assert.ok(
+    buildNativeSmsUri('Merhaba', manualA.createdBooking.localClientPhone).startsWith(
+      'sms:+905324567890?body='
+    )
+  );
+
+  // Same clinic, same slot must be blocked
+  await assert.rejects(
+    () =>
+      uc.createManualBooking({
+        snapshot: manualA.snapshot,
+        clinic: clinicA,
+        clientName: 'Başka Danışan',
+        serviceId: clinicA.services[0].id,
+        mode: 'Online',
+        date: '2026-12-20',
+        startTime: clinicA.workStart,
+      }),
+    /dolu|çalışma saatleri dışında/i
+  );
+
+  // Different clinic, same date/time MUST succeed (strict per-clinic isolation)
+  const manualB = await uc.createManualBooking({
+    snapshot: manualA.snapshot,
+    clinic: clinicB,
+    clientName: 'Farklı Klinik Danışanı',
+    serviceId: clinicB.services[0].id,
+    mode: 'Online',
+    date: '2026-12-20',
+    startTime: clinicB.workStart,
+  });
+  assert.equal(manualB.createdBooking.clinicId, clinicB.id);
 
   engine.dispose();
 });

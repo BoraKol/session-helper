@@ -1,6 +1,7 @@
 import { signSessionToken } from '../../server/crypto.js';
 import { DatabaseNotConfiguredError } from '../../server/db.js';
-import { getSessionSecret } from '../../server/env.js';
+import { sendEmailVerificationEmail } from '../../server/email-service.js';
+import { getSessionSecret, isResendConfigured } from '../../server/env.js';
 import {
   buildSessionCookie,
   errorResponse,
@@ -14,6 +15,7 @@ import {
 } from '../../server/http.js';
 import {
   DuplicateEmailError,
+  issueAuthToken,
   registerUserAccount,
 } from '../../server/repositories.js';
 
@@ -53,7 +55,32 @@ export async function POST(request: Request): Promise<Response> {
       getSessionSecret()
     );
 
-    return jsonResponse({ user }, 201, {
+    let verificationSent = false;
+    if (isResendConfigured()) {
+      try {
+        const verifyToken = await issueAuthToken({
+          userId: user.id,
+          purpose: 'email_verify',
+          ttlMinutes: 24 * 60,
+        });
+        const reqUrl = new URL(request.url);
+        const proto =
+          request.headers.get('x-forwarded-proto') ||
+          reqUrl.protocol.replace(':', '');
+        const host = request.headers.get('x-forwarded-host') || reqUrl.host;
+        const verifyUrl = `${proto}://${host}/?verifyToken=${encodeURIComponent(verifyToken)}`;
+        const sent = await sendEmailVerificationEmail({
+          to: user.email,
+          displayName: user.displayName,
+          verifyUrl,
+        });
+        verificationSent = sent.sent;
+      } catch (emailErr) {
+        logServerError('auth/register:verify-email', emailErr);
+      }
+    }
+
+    return jsonResponse({ user, verificationSent }, 201, {
       'Set-Cookie': buildSessionCookie(token, isSecureRequest(request)),
     });
   } catch (err) {

@@ -1,6 +1,7 @@
 import {
   createCipheriv,
   createDecipheriv,
+  createHash,
   createHmac,
   randomBytes,
   scrypt,
@@ -21,6 +22,10 @@ const MAX_AUDIT_LOGS = 60;
 
 export function generateHexToken(byteLength = 16): string {
   return randomBytes(byteLength).toString('hex');
+}
+
+export function sha256HexServer(input: string): string {
+  return createHash('sha256').update(input, 'utf8').digest('hex');
 }
 
 /**
@@ -239,6 +244,12 @@ export function encryptWorkspacePii(
         typeof b.localClientName === 'string'
           ? encryptPiiServer(b.localClientName, key)
           : b.localClientName,
+      ...(typeof b.localClientPhone === 'string' && b.localClientPhone
+        ? { localClientPhone: encryptPiiServer(b.localClientPhone, key) }
+        : {}),
+      ...(typeof b.localClientEmail === 'string' && b.localClientEmail
+        ? { localClientEmail: encryptPiiServer(b.localClientEmail, key) }
+        : {}),
     })),
     smsReminders: payload.smsReminders.map((r) => ({
       ...r,
@@ -269,6 +280,12 @@ export function decryptWorkspacePii(
         typeof b.localClientName === 'string'
           ? decryptPiiServer(b.localClientName, key)
           : b.localClientName,
+      ...(typeof b.localClientPhone === 'string' && b.localClientPhone
+        ? { localClientPhone: decryptPiiServer(b.localClientPhone, key) }
+        : {}),
+      ...(typeof b.localClientEmail === 'string' && b.localClientEmail
+        ? { localClientEmail: decryptPiiServer(b.localClientEmail, key) }
+        : {}),
     })),
     smsReminders: (payload.smsReminders ?? []).map((r) => ({
       ...r,

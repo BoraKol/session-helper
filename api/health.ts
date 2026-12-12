@@ -1,5 +1,10 @@
 import { pingDatabase } from '../server/db.js';
-import { isDatabaseConfigured, isGeminiConfigured } from '../server/env.js';
+import {
+  getWhatsAppCloudConfig,
+  isDatabaseConfigured,
+  isGeminiConfigured,
+  isResendConfigured,
+} from '../server/env.js';
 import { getSharedGeminiRouter } from '../server/gemini-service.js';
 import { jsonResponse, logServerError } from '../server/http.js';
 
@@ -12,6 +17,12 @@ export async function GET(): Promise<Response> {
     loadLevel: routerSnapshot.loadLevel,
     pool: routerSnapshot.activePool,
   };
+  const emailInfo = {
+    enabled: isResendConfigured(),
+  };
+  const whatsappInfo = {
+    enabled: getWhatsAppCloudConfig().enabled,
+  };
 
   if (!isDatabaseConfigured()) {
     return jsonResponse({
@@ -19,6 +30,8 @@ export async function GET(): Promise<Response> {
       storage: 'local-only',
       ready: false,
       ai: aiInfo,
+      email: emailInfo,
+      whatsappWebhook: whatsappInfo,
       message:
         'DATABASE_URL tanımlı değil; uygulama yerel tarayıcı depolamasında çalışır.',
     });
@@ -32,6 +45,8 @@ export async function GET(): Promise<Response> {
       ready: ping.ready,
       latencyMs: ping.latencyMs,
       ai: aiInfo,
+      email: emailInfo,
+      whatsappWebhook: whatsappInfo,
     });
   } catch (err) {
     logServerError('health', err);
@@ -41,6 +56,8 @@ export async function GET(): Promise<Response> {
         storage: 'neon-postgres',
         ready: false,
         ai: aiInfo,
+        email: emailInfo,
+        whatsappWebhook: whatsappInfo,
         error: 'Neon PostgreSQL bağlantısı doğrulanamadı.',
       },
       503

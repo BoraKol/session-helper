@@ -28,6 +28,8 @@ export interface AiRuntimeStatus {
 export interface IBackendStatus {
   readonly mode: StorageMode;
   readonly aiStatus: AiRuntimeStatus;
+  readonly emailEnabled: boolean;
+  readonly whatsappWebhookEnabled: boolean;
   resolveMode(): Promise<StorageMode>;
   subscribe(listener: (mode: StorageMode) => void): () => void;
   subscribeAi(listener: (status: AiRuntimeStatus) => void): () => void;

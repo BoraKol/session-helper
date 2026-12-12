@@ -1,5 +1,6 @@
-import { lazy, Suspense, useState } from 'react';
-import { RotateCcw, Trash2 } from 'lucide-react';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { MailCheck, RotateCcw, Trash2 } from 'lucide-react';
+import { appContainer } from '@/application/container';
 import { AuthGate } from './components/auth/AuthGate';
 import { AlertBanner } from './components/common/AlertBanner';
 import { Toast } from './components/common/Toast';
@@ -36,10 +37,52 @@ function TabSkeleton() {
 
 export default function App() {
   const ws = useWorkspace();
-  const [unauthView, setUnauthView] = useState<'landing' | 'auth'>('landing');
+  const [unauthView, setUnauthView] = useState<'landing' | 'auth'>(() => {
+    if (typeof window === 'undefined') return 'landing';
+    const params = new URLSearchParams(window.location.search);
+    return params.get('resetToken') ? 'auth' : 'landing';
+  });
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [resetToken, setResetToken] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return new URLSearchParams(window.location.search).get('resetToken');
+  });
   const [selectedPlan, setSelectedPlan] = useState<string | null>(null);
   const [onboardingDismissed, setOnboardingDismissed] = useState(false);
+  const [qrDownloaded, setQrDownloaded] = useState(false);
+
+  // Automatically confirm email verification link (?verifyToken=...) on load
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const verifyToken = params.get('verifyToken');
+    const urlReset = params.get('resetToken');
+
+    if (urlReset) {
+      params.delete('resetToken');
+      const nextUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}`;
+      window.history.replaceState({}, '', nextUrl);
+    }
+
+    if (!verifyToken) return;
+    params.delete('verifyToken');
+    const cleanedUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}`;
+    window.history.replaceState({}, '', cleanedUrl);
+
+    void appContainer.backendStatus
+      .requestJson<{ message?: string }>('/api/auth/verify-email', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'confirm', token: verifyToken }),
+      })
+      .then((res) => {
+        ws.notify(res.message || 'E-posta adresiniz başarıyla doğrulandı.');
+        void ws.refreshUserSession();
+      })
+      .catch(() => {
+        ws.notify('Doğrulama bağlantısı geçersiz veya süresi dolmuş.');
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   if (!ws.authReady) {
     return (
@@ -54,10 +97,13 @@ export default function App() {
       return (
         <AuthGate
           initialMode={authMode}
+          initialResetToken={resetToken}
           selectedPlan={selectedPlan}
           storageMode={ws.storageMode}
+          onResetComplete={() => setResetToken(null)}
           onBackToLanding={() => {
             setSelectedPlan(null);
+            setResetToken(null);
             setUnauthView('landing');
           }}
         />
@@ -119,13 +165,38 @@ export default function App() {
           />
         )}
 
+        {!ws.user.isDemo &&
+          ws.emailEnabled &&
+          ws.user.emailVerified === false && (
+            <div className="bg-amber-50 dark:bg-amber-500/10 border border-amber-200/90 dark:border-amber-500/30 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+              <div className="flex items-center gap-2 text-amber-900 dark:text-amber-200">
+                <MailCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>
+                  Hesap güvenliği için <strong>{ws.user.email}</strong> adresinizi
+                  doğrulayın.
+                </span>
+              </div>
+              <button
+                type="button"
+                disabled={ws.busy}
+                onClick={() => void ws.resendVerificationEmail()}
+                className="px-3 py-1 rounded-lg bg-amber-900/10 dark:bg-amber-400/20 hover:bg-amber-900/15 dark:hover:bg-amber-400/30 text-amber-950 dark:text-amber-100 font-semibold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              >
+                Doğrulama E-postasını Gönder
+              </button>
+            </div>
+          )}
+
         {ws.workspaceReady &&
           ws.activeClinic &&
           !onboardingDismissed &&
-          (ws.savedProfiles.length === 0 || ws.bookings.length === 0) && (
+          (ws.savedProfiles.length === 0 ||
+            ws.bookings.length === 0 ||
+            !qrDownloaded) && (
             <QuickStartBanner
               hasSavedProfile={ws.savedProfiles.length > 0}
               hasBookings={ws.bookings.length > 0}
+              hasDownloadedQr={qrDownloaded}
               onAddClinic={ws.openAddClinic}
               onSelectTab={ws.setActiveTab}
               onDismiss={() => setOnboardingDismissed(true)}
@@ -189,6 +260,7 @@ export default function App() {
                   onToggleTakeover={ws.toggleTakeover}
                   onSendPractitionerReply={ws.sendPractitionerReply}
                   onUpdateBookingStatus={ws.updateBookingStatus}
+                  onCreateManualBooking={ws.createManualBooking}
                   onGoToSimulator={() => ws.setActiveTab('simulator')}
                   onOpenCalendarSettings={() => ws.setActiveTab('wizard')}
                   onNotify={ws.notify}
@@ -233,6 +305,7 @@ export default function App() {
                   onSelectSavedProfile={ws.selectSavedProfile}
                   onDeleteSavedProfile={(id) => void ws.deleteSavedProfile(id)}
                   onTestIntentInSimulator={ws.testIntentInSimulator}
+                  onQrDownloaded={() => setQrDownloaded(true)}
                   onNotify={ws.notify}
                 />
               )}

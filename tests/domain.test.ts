@@ -8,6 +8,7 @@ import type {
 } from '../src/domain/entities';
 import {
   buildBatchIcsContent,
+  buildDayTimelineRows,
   buildGoogleCalendarTemplateUrl,
   buildIcsContent,
   buildKvkkConsentMessage,
@@ -33,6 +34,7 @@ import {
   isErasureCommand,
   isExplicitConsent,
   maskPhoneForDisplay,
+  normalizeWhatsAppPhone,
   processConciergeMessage,
   renderReminderPreview,
   ROI_BOUNDS,
@@ -500,4 +502,39 @@ test('reminders, calendar-sync, and sms-queue: validation, GSM-7/UCS-2, and stag
 
   const unsynced = filterConfirmedUnsyncedBookings(bookings);
   assert.equal(unsynced.length, 3);
+});
+
+test('qr & scheduling regression: Turkish phone normalization, real Meet launcher, and custom working hours', () => {
+  assert.equal(normalizeWhatsAppPhone('0532 123 45 67'), '905321234567');
+  assert.equal(normalizeWhatsAppPhone('5321234567'), '905321234567');
+  assert.equal(normalizeWhatsAppPhone('+90 532 123 45 67'), '905321234567');
+  assert.equal(normalizeWhatsAppPhone('00905321234567'), '905321234567');
+  assert.equal(normalizeWhatsAppPhone('123', '905321004500'), '905321004500');
+
+  const morningOnlyClinic = {
+    ...SECTOR_TEMPLATES.psychology,
+    workStart: '08:00',
+    workEnd: '12:00',
+  };
+  const morningRows = buildDayTimelineRows({
+    config: morningOnlyClinic,
+    bookings: [],
+    dateISO: '2026-12-16',
+    maxRows: 6,
+  });
+  assert.ok(morningRows.length >= 4, 'Morning-only clinic should render slots across 08:00-12:00');
+  assert.ok(morningRows.every((r) => r.startTime >= '08:00' && r.endTime <= '12:00'));
+
+  const onlineBooking = createZeroPiiBooking({
+    config: morningOnlyClinic,
+    service: morningOnlyClinic.services[0],
+    mode: 'Online',
+    date: '2026-12-16',
+    startTime: '09:00',
+    sessionId: 'sess-morning',
+    hashedPhone: 'b'.repeat(64),
+    localClientName: 'Can Kaya',
+    intakeAnswers: {},
+  });
+  assert.equal(onlineBooking.meetingLink, 'https://meet.google.com/new');
 });

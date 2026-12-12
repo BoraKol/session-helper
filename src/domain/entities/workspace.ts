@@ -54,6 +54,7 @@ export interface UserAccount {
   id: string;
   email: string;
   displayName: string;
+  emailVerified?: boolean;
   isDemo: boolean;
   createdAt: string;
 }

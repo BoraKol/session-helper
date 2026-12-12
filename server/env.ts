@@ -44,6 +44,46 @@ export function getGeminiModelPoolOverride(): string[] | null {
   return parsed.length > 0 ? parsed : null;
 }
 
+export function getResendApiKey(): string {
+  return process.env.RESEND_API_KEY?.trim() || '';
+}
+
+export function isResendConfigured(): boolean {
+  return getResendApiKey().length >= 10;
+}
+
+export function getEmailFromAddress(): string {
+  return (
+    process.env.EMAIL_FROM?.trim() || 'Session Helper <onboarding@resend.dev>'
+  );
+}
+
+export function getCronSecret(): string {
+  return process.env.CRON_SECRET?.trim() || '';
+}
+
+export interface WhatsAppCloudConfig {
+  enabled: boolean;
+  accessToken: string;
+  phoneNumberId: string;
+  verifyToken: string;
+  appSecret: string;
+}
+
+export function getWhatsAppCloudConfig(): WhatsAppCloudConfig {
+  const accessToken = process.env.WHATSAPP_ACCESS_TOKEN?.trim() || '';
+  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID?.trim() || '';
+  const verifyToken = process.env.WHATSAPP_VERIFY_TOKEN?.trim() || '';
+  const appSecret = process.env.WHATSAPP_APP_SECRET?.trim() || '';
+  return {
+    enabled: Boolean(accessToken && phoneNumberId && verifyToken),
+    accessToken,
+    phoneNumberId,
+    verifyToken,
+    appSecret,
+  };
+}
+
 /**
  * Resolves HMAC secret for signed HttpOnly session cookies.
  * Falls back deterministically from DATABASE_URL if unset so 1-click Vercel Neon installs work immediately.

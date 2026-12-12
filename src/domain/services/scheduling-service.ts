@@ -16,6 +16,8 @@ export interface CreateBookingInput {
   sessionId: string;
   hashedPhone: string;
   localClientName: string;
+  localClientPhone?: string;
+  localClientEmail?: string;
   intakeAnswers: Record<string, string>;
   nowISO?: string;
 }
@@ -124,22 +126,10 @@ export function buildDayTimelineRows(params: {
 }): TimelineRow[] {
   const { config, bookings, dateISO, maxRows = 6 } = params;
   const slotDuration = config.services[0]?.durationMinutes ?? 30;
-  const buffer = config.bufferMinutes ?? 15;
 
   const dayBookings = bookings
     .filter((b) => b.date === dateISO && b.status === 'Onaylandı')
     .sort((a, b) => parseMinutes(a.startTime) - parseMinutes(b.startTime));
-
-  const startMin = parseMinutes(config.workStart || '09:30', 9 * 60 + 30);
-  const endMin = parseMinutes(config.workEnd || '20:30', 20 * 60 + 30);
-  const anchorHours = [
-    startMin,
-    Math.max(startMin + 90, 11 * 60),
-    14 * 60,
-    16 * 60,
-    18 * 60 + 15,
-    19 * 60 + 15,
-  ].filter((t) => t >= startMin && t + slotDuration <= endMin);
 
   const rows: TimelineRow[] = dayBookings.map((b) => ({
     key: `bk-${b.id}`,
@@ -149,20 +139,31 @@ export function buildDayTimelineRows(params: {
     booking: b,
   }));
 
-  for (const anchor of anchorHours) {
-    const slotEnd = anchor + slotDuration;
-    const overlaps = dayBookings.some((b) => {
-      const bStart = parseMinutes(b.startTime);
-      const bEnd = parseMinutes(b.endTime) + buffer;
-      return anchor < bEnd && slotEnd > bStart;
-    });
-    if (!overlaps) {
-      rows.push({
-        key: `open-${dateISO}-${anchor}`,
-        date: dateISO,
-        startTime: formatMinutes(anchor),
-        endTime: formatMinutes(slotEnd),
-      });
+  const available = getAvailableSlots({
+    config,
+    date: dateISO,
+    durationMinutes: slotDuration,
+    existingBookings: bookings,
+  });
+
+  const openNeeded = Math.max(0, maxRows - rows.length);
+  if (openNeeded > 0 && available.length > 0) {
+    // Spread open slots evenly across the clinic's actual working hours
+    const step =
+      available.length > openNeeded ? available.length / openNeeded : 1;
+    const picked = new Set<string>();
+    for (let i = 0; i < openNeeded && i < available.length; i++) {
+      const idx = Math.min(available.length - 1, Math.floor(i * step));
+      const slot = available[idx];
+      if (slot && !picked.has(slot.startTime)) {
+        picked.add(slot.startTime);
+        rows.push({
+          key: `open-${dateISO}-${slot.startTime}`,
+          date: dateISO,
+          startTime: slot.startTime,
+          endTime: slot.endTime,
+        });
+      }
     }
   }
 
@@ -191,9 +192,9 @@ export function generateBookingCode(): string {
   return `RNV-${randomIntInclusive(1000, 9999)}`;
 }
 
-export function generateMeetingLink(bookingCode: string): string {
-  const suffix = bookingCode.toLowerCase().replace(/[^a-z0-9]/g, '');
-  return `https://meet.google.com/rnv-${suffix.slice(-4)}-tr`;
+export function generateMeetingLink(_bookingCode?: string): string {
+  // Official Google Meet instant room launcher (100% free, always valid, zero fake codes)
+  return 'https://meet.google.com/new';
 }
 
 export function createZeroPiiBooking(input: CreateBookingInput): BookingRecord {
@@ -215,6 +216,8 @@ export function createZeroPiiBooking(input: CreateBookingInput): BookingRecord {
     sessionId: input.sessionId,
     hashedPhone: input.hashedPhone,
     localClientName: input.localClientName.trim() || 'Danışan',
+    ...(input.localClientPhone ? { localClientPhone: input.localClientPhone } : {}),
+    ...(input.localClientEmail ? { localClientEmail: input.localClientEmail } : {}),
     serviceId: input.service.id,
     serviceName: input.service.name,
     mode: input.mode,

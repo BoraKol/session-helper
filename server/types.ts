@@ -4,6 +4,7 @@ export interface ServerUserRecord {
   displayName: string;
   passwordSalt: string;
   passwordHash: string;
+  emailVerified: boolean;
   createdAt: string;
 }
 
@@ -11,6 +12,7 @@ export interface PublicUserDto {
   id: string;
   email: string;
   displayName: string;
+  emailVerified: boolean;
   isDemo: false;
   createdAt: string;
 }
@@ -41,6 +43,8 @@ export interface WorkspacePayloadDto {
   bookings: Array<
     Record<string, unknown> & {
       localClientName?: string;
+      localClientPhone?: string;
+      localClientEmail?: string;
     }
   >;
   smsReminders: Array<

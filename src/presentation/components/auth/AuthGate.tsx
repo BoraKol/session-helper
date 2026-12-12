@@ -18,8 +18,10 @@ import { ThemeToggle } from '../common/ThemeToggle';
 
 interface AuthGateProps {
   initialMode?: 'login' | 'register';
+  initialResetToken?: string | null;
   selectedPlan?: string | null;
   storageMode?: StorageMode;
+  onResetComplete?: () => void;
   onBackToLanding?: () => void;
 }
 
@@ -46,18 +48,23 @@ const EDITORIAL_PILLARS = [
 
 export function AuthGate({
   initialMode = 'login',
+  initialResetToken,
   selectedPlan,
   storageMode = 'local-browser',
+  onResetComplete,
   onBackToLanding,
 }: AuthGateProps) {
   const isCloudDb = storageMode === 'neon-postgres';
-  const [mode, setMode] = useState<'login' | 'register'>(initialMode);
+  const [mode, setMode] = useState<'login' | 'register' | 'forgot' | 'reset'>(
+    initialResetToken ? 'reset' : initialMode
+  );
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
+  const [infoText, setInfoText] = useState<string | null>(null);
 
   const passwordStrength =
     password.length === 0
@@ -85,9 +92,39 @@ export function AuthGate({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setErrorText(null);
+    setInfoText(null);
     setBusy(true);
     try {
-      if (mode === 'register') {
+      if (mode === 'forgot') {
+        const res = await appContainer.backendStatus.requestJson<{
+          message?: string;
+        }>('/api/auth/password-reset', {
+          method: 'POST',
+          body: JSON.stringify({ action: 'request', email }),
+        });
+        setInfoText(
+          res.message ||
+            'Bu e-posta adresine kayıtlı bir hesap varsa şifre sıfırlama bağlantısı gönderildi.'
+        );
+      } else if (mode === 'reset') {
+        const res = await appContainer.backendStatus.requestJson<{
+          message?: string;
+        }>('/api/auth/password-reset', {
+          method: 'POST',
+          body: JSON.stringify({
+            action: 'confirm',
+            token: initialResetToken || '',
+            newPassword: password,
+          }),
+        });
+        setPassword('');
+        setMode('login');
+        setInfoText(
+          res.message ||
+            'Şifreniz güncellendi. Yeni şifrenizle giriş yapabilirsiniz.'
+        );
+        onResetComplete?.();
+      } else if (mode === 'register') {
         await appContainer.authRepository.register({
           email,
           password,
@@ -98,7 +135,7 @@ export function AuthGate({
       }
     } catch (err) {
       setErrorText(
-        err instanceof Error ? err.message : 'Kimlik doğrulama başarısız oldu.'
+        err instanceof Error ? err.message : 'İşlem tamamlanamadı.'
       );
     } finally {
       setBusy(false);
@@ -216,59 +253,71 @@ export function AuthGate({
 
             {/* Segmented Mode Switcher */}
             <div className="space-y-3.5">
-              <div
-                role="tablist"
-                aria-label="Hesap modu"
-                className="grid grid-cols-2 p-1 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800"
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={mode === 'login'}
-                  onClick={() => {
-                    setMode('login');
-                    setErrorText(null);
-                  }}
-                  className={cn(
-                    'py-2 rounded-lg text-xs font-semibold transition-all duration-150 cursor-pointer whitespace-nowrap',
-                    mode === 'login'
-                      ? 'bg-white dark:bg-slate-800 text-[#0F172A] dark:text-slate-50 shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                  )}
+              {(mode === 'login' || mode === 'register') && (
+                <div
+                  role="tablist"
+                  aria-label="Hesap modu"
+                  className="grid grid-cols-2 p-1 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800"
                 >
-                  Giriş Yap
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={mode === 'register'}
-                  onClick={() => {
-                    setMode('register');
-                    setErrorText(null);
-                  }}
-                  className={cn(
-                    'py-2 rounded-lg text-xs font-semibold transition-all duration-150 cursor-pointer whitespace-nowrap',
-                    mode === 'register'
-                      ? 'bg-white dark:bg-slate-800 text-[#0F172A] dark:text-slate-50 shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                  )}
-                >
-                  Hesap Oluştur
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={mode === 'login'}
+                    onClick={() => {
+                      setMode('login');
+                      setErrorText(null);
+                      setInfoText(null);
+                    }}
+                    className={cn(
+                      'py-2 rounded-lg text-xs font-semibold transition-all duration-150 cursor-pointer whitespace-nowrap',
+                      mode === 'login'
+                        ? 'bg-white dark:bg-slate-800 text-[#0F172A] dark:text-slate-50 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                    )}
+                  >
+                    Giriş Yap
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={mode === 'register'}
+                    onClick={() => {
+                      setMode('register');
+                      setErrorText(null);
+                      setInfoText(null);
+                    }}
+                    className={cn(
+                      'py-2 rounded-lg text-xs font-semibold transition-all duration-150 cursor-pointer whitespace-nowrap',
+                      mode === 'register'
+                        ? 'bg-white dark:bg-slate-800 text-[#0F172A] dark:text-slate-50 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                    )}
+                  >
+                    Hesap Oluştur
+                  </button>
+                </div>
+              )}
 
               <div className="space-y-1">
                 <h2 className="text-lg sm:text-xl font-bold tracking-tight text-[#0F172A] dark:text-slate-50 font-display">
                   {mode === 'login'
                     ? 'Çalışma alanınıza giriş yapın'
-                    : 'Ücretsiz klinik hesabınızı oluşturun'}
+                    : mode === 'register'
+                      ? 'Ücretsiz klinik hesabınızı oluşturun'
+                      : mode === 'forgot'
+                        ? 'Şifrenizi sıfırlayın'
+                        : 'Yeni şifrenizi belirleyin'}
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                   {mode === 'login'
                     ? 'Klinik ayarlarınıza ve randevu takviminize kaldığınız yerden devam edin.'
-                    : isCloudDb
-                      ? 'Klinik ayarlarınız ve randevularınız güvenle saklanır; tüm cihazlarınızdan erişebilirsiniz.'
-                      : 'Kredi kartı gerekmeden hemen başlayın; kliniğinizi birkaç dakikada kurun.'}
+                    : mode === 'register'
+                      ? isCloudDb
+                        ? 'Klinik ayarlarınız ve randevularınız güvenle saklanır; tüm cihazlarınızdan erişebilirsiniz.'
+                        : 'Kredi kartı gerekmeden hemen başlayın; kliniğinizi birkaç dakikada kurun.'
+                      : mode === 'forgot'
+                        ? 'Kayıtlı e-posta adresinizi yazın; 30 dakika geçerli sıfırlama bağlantısını hemen gönderelim.'
+                        : 'Hesabınız için en az 6 karakterlik yeni bir şifre girin.'}
                 </p>
                 {mode === 'register' && selectedPlan && (
                   <div
@@ -316,96 +365,119 @@ export function AuthGate({
                 </div>
               )}
 
-              <div>
-                <label
-                  htmlFor="auth-email"
-                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
-                >
-                  E-posta adresi
-                </label>
-                <div className="relative">
-                  <Mail
-                    className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                    aria-hidden="true"
-                  />
-                  <input
-                    id="auth-email"
-                    type="email"
-                    autoComplete="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="ornek@klinik.com"
-                    className="w-full h-11 pl-10 pr-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-700/80 text-sm sm:text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-500 transition-colors"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="auth-password"
-                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
-                >
-                  Şifre
-                </label>
-                <div className="relative">
-                  <Lock
-                    className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                    aria-hidden="true"
-                  />
-                  <input
-                    id="auth-password"
-                    type={showPassword ? 'text' : 'password'}
-                    autoComplete={
-                      mode === 'register' ? 'new-password' : 'current-password'
-                    }
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="En az 6 karakter"
-                    className="w-full h-11 pl-10 pr-10 rounded-xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-700/80 text-sm sm:text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-500 transition-colors"
-                  />
-                  <button
-                    type="button"
-                    aria-label={showPassword ? 'Şifreyi gizle' : 'Şifreyi göster'}
-                    onClick={() => setShowPassword((v) => !v)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 p-1 cursor-pointer"
+              {mode !== 'reset' && (
+                <div>
+                  <label
+                    htmlFor="auth-email"
+                    className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
                   >
-                    {showPassword ? (
-                      <EyeOff className="w-4 h-4" aria-hidden="true" />
-                    ) : (
-                      <Eye className="w-4 h-4" aria-hidden="true" />
-                    )}
-                  </button>
-                </div>
-
-                {mode === 'register' && password.length > 0 && (
-                  <div className="mt-2 space-y-1">
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {[1, 2, 3].map((level) => (
-                        <span
-                          key={level}
-                          className={cn(
-                            'h-1 rounded-full transition-colors',
-                            passwordStrength >= level
-                              ? passwordStrength === 1
-                                ? 'bg-amber-400'
-                                : 'bg-[#10B981]'
-                              : 'bg-slate-200 dark:bg-slate-700'
-                          )}
-                        />
-                      ))}
-                    </div>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      {passwordStrength === 1
-                        ? 'En az 6 karakter girin'
-                        : passwordStrength === 2
-                          ? 'Uygun şifre uzunluğu'
-                          : 'Güçlü şifre'}
-                    </p>
+                    E-posta adresi
+                  </label>
+                  <div className="relative">
+                    <Mail
+                      className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                      aria-hidden="true"
+                    />
+                    <input
+                      id="auth-email"
+                      type="email"
+                      autoComplete="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="ornek@klinik.com"
+                      className="w-full h-11 pl-10 pr-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-700/80 text-sm sm:text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-500 transition-colors"
+                    />
                   </div>
-                )}
-              </div>
+                </div>
+              )}
+
+              {mode !== 'forgot' && (
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <label
+                      htmlFor="auth-password"
+                      className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                    >
+                      {mode === 'reset' ? 'Yeni Şifre' : 'Şifre'}
+                    </label>
+                    {mode === 'login' && isCloudDb && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMode('forgot');
+                          setErrorText(null);
+                          setInfoText(null);
+                        }}
+                        className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+                      >
+                        Şifremi unuttum
+                      </button>
+                    )}
+                  </div>
+                  <div className="relative">
+                    <Lock
+                      className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                      aria-hidden="true"
+                    />
+                    <input
+                      id="auth-password"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete={
+                        mode === 'register' || mode === 'reset'
+                          ? 'new-password'
+                          : 'current-password'
+                      }
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="En az 6 karakter"
+                      className="w-full h-11 pl-10 pr-10 rounded-xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-700/80 text-sm sm:text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:bg-white dark:focus:bg-slate-900 focus:border-emerald-500 transition-colors"
+                    />
+                    <button
+                      type="button"
+                      aria-label={showPassword ? 'Şifreyi gizle' : 'Şifreyi göster'}
+                      onClick={() => setShowPassword((v) => !v)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 p-1 cursor-pointer"
+                    >
+                      {showPassword ? (
+                        <EyeOff className="w-4 h-4" aria-hidden="true" />
+                      ) : (
+                        <Eye className="w-4 h-4" aria-hidden="true" />
+                      )}
+                    </button>
+                  </div>
+
+                  {(mode === 'register' || mode === 'reset') &&
+                    password.length > 0 && (
+                      <div className="mt-2 space-y-1">
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {[1, 2, 3].map((level) => (
+                            <span
+                              key={level}
+                              className={cn(
+                                'h-1 rounded-full transition-colors',
+                                passwordStrength >= level
+                                  ? passwordStrength === 1
+                                    ? 'bg-amber-400'
+                                    : 'bg-[#10B981]'
+                                  : 'bg-slate-200 dark:bg-slate-700'
+                              )}
+                            />
+                          ))}
+                        </div>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          {passwordStrength === 1
+                            ? 'En az 6 karakter girin'
+                            : passwordStrength === 2
+                              ? 'Uygun şifre uzunluğu'
+                              : 'Güçlü şifre'}
+                        </p>
+                      </div>
+                    )}
+                </div>
+              )}
 
               {errorText && <AlertBanner message={errorText} tone="error" />}
+              {infoText && <AlertBanner message={infoText} tone="info" />}
 
               <button
                 type="submit"
@@ -416,8 +488,26 @@ export function AuthGate({
                   ? 'İşleniyor...'
                   : mode === 'login'
                     ? 'E-posta ile Giriş Yap'
-                    : 'Ücretsiz Hesap Oluştur'}
+                    : mode === 'register'
+                      ? 'Ücretsiz Hesap Oluştur'
+                      : mode === 'forgot'
+                        ? 'Sıfırlama Bağlantısı Gönder'
+                        : 'Yeni Şifreyi Kaydet'}
               </button>
+
+              {(mode === 'forgot' || mode === 'reset') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('login');
+                    setErrorText(null);
+                    setInfoText(null);
+                  }}
+                  className="w-full text-center text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer"
+                >
+                  Giriş ekranına dön
+                </button>
+              )}
             </form>
 
             <div className="flex items-start gap-2 text-[11px] text-slate-500 dark:text-slate-400 pt-1">

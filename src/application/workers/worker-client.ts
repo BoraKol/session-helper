@@ -29,6 +29,7 @@ import type {
 interface PendingCall {
   resolve: (value: unknown) => void;
   reject: (reason: Error) => void;
+  fallback: () => unknown;
   timer: ReturnType<typeof setTimeout>;
   type: WorkerRequest['type'];
 }
@@ -154,11 +155,27 @@ export class WorkerComputeEngine implements IComputeEngine {
       worker.onerror = (err) => {
         this.logger.warn(
           'worker',
-          'Web Worker encountered an error; falling back to main-thread execution',
+          'Web Worker encountered an error; resolving pending calls via main-thread fallback',
           { message: err.message }
         );
         this.workerBroken = true;
-        this.dispose();
+        for (const [id, entry] of this.pending.entries()) {
+          clearTimeout(entry.timer);
+          this.pending.delete(id);
+          try {
+            entry.resolve(entry.fallback());
+          } catch (fallbackErr) {
+            entry.reject(
+              fallbackErr instanceof Error
+                ? fallbackErr
+                : new Error(String(fallbackErr))
+            );
+          }
+        }
+        if (this.worker) {
+          this.worker.terminate();
+          this.worker = null;
+        }
       };
 
       this.worker = worker;
@@ -203,6 +220,7 @@ export class WorkerComputeEngine implements IComputeEngine {
       this.pending.set(id, {
         resolve: resolve as (v: unknown) => void,
         reject,
+        fallback: fallbackFn,
         timer,
         type,
       });

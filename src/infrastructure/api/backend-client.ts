@@ -31,6 +31,12 @@ interface HealthResponse {
     loadLevel?: AiLoadLevel;
     pool?: string[];
   };
+  email?: {
+    enabled?: boolean;
+  };
+  whatsappWebhook?: {
+    enabled?: boolean;
+  };
 }
 
 const DEFAULT_AI_STATUS: AiRuntimeStatus = {
@@ -48,6 +54,8 @@ const DEFAULT_AI_STATUS: AiRuntimeStatus = {
 export class BackendClient implements IBackendStatus {
   private currentMode: StorageMode = 'local-browser';
   private currentAiStatus: AiRuntimeStatus = DEFAULT_AI_STATUS;
+  private isEmailEnabled = false;
+  private isWhatsappWebhookEnabled = false;
   private probePromise: Promise<StorageMode> | null = null;
   private readonly modeListeners = new Set<(mode: StorageMode) => void>();
   private readonly aiListeners = new Set<(status: AiRuntimeStatus) => void>();
@@ -63,6 +71,14 @@ export class BackendClient implements IBackendStatus {
 
   public get aiStatus(): AiRuntimeStatus {
     return this.currentAiStatus;
+  }
+
+  public get emailEnabled(): boolean {
+    return this.isEmailEnabled;
+  }
+
+  public get whatsappWebhookEnabled(): boolean {
+    return this.isWhatsappWebhookEnabled;
   }
 
   public subscribe(listener: (mode: StorageMode) => void): () => void {
@@ -169,6 +185,13 @@ export class BackendClient implements IBackendStatus {
               loadLevel: data.ai.loadLevel,
             });
           }
+        }
+
+        if (data.email) {
+          this.isEmailEnabled = Boolean(data.email.enabled);
+        }
+        if (data.whatsappWebhook) {
+          this.isWhatsappWebhookEnabled = Boolean(data.whatsappWebhook.enabled);
         }
 
         if (res.ok && data.storage === 'neon-postgres' && data.ready === true) {
