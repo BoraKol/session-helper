@@ -1,86 +1,62 @@
 import { useMemo, useState } from 'react';
 import { ArrowRight, Check, ChevronDown } from 'lucide-react';
-import {
-  calculateClinicImpact,
-  computeAnnualSavings,
-  ROI_BOUNDS,
-} from '@/domain/services';
+import { calculateClinicImpact, ROI_BOUNDS } from '@/domain/services';
 import { cn } from '@/presentation/utils/formatters';
 
 interface CommercialAuthProps {
   onOpenAuth: (mode: 'login' | 'register', planName?: string) => void;
 }
 
-type BillingCycle = 'monthly' | 'annual';
-
-interface PricingTier {
+interface EditionOption {
   id: string;
+  badge: string;
   name: string;
   subtitle: string;
-  monthlyAmount: number;
-  annualAmount: number;
-  monthlyPrice: string;
-  annualPrice: string;
-  annualTotal: string;
-  recommended?: boolean;
+  priceLabel: string;
+  priceUnit: string;
+  priceNote: string;
+  featured?: boolean;
   ctaLabel: string;
   features: readonly string[];
 }
 
-const PRICING_TIERS: readonly PricingTier[] = [
+const EDITION_OPTIONS: readonly EditionOption[] = [
   {
-    id: 'baslangic',
-    name: 'Başlangıç',
-    subtitle: 'Bireysel çalışan uzmanlar ve butik ofisler için',
-    monthlyAmount: 790,
-    annualAmount: 630,
-    monthlyPrice: '₺790',
-    annualPrice: '₺630',
-    annualTotal: 'Yıllık ₺7.560 faturalandırılır',
-    ctaLabel: 'Ücretsiz Deneyin',
+    id: 'ucretsiz',
+    badge: 'Şimdi Aktif · Ücretsiz',
+    name: 'Ücretsiz Açık Kullanım',
+    subtitle:
+      'Bireysel uzmanlar ve tüm özellikleri hemen canlı deneyimlemek isteyenler için.',
+    priceLabel: '₺0',
+    priceUnit: '/ süresiz ücretsiz',
+    priceNote: 'Kredi kartı gerekmez · Anında bulut veya demo kullanımı',
+    ctaLabel: 'Ücretsiz Hesap Oluştur',
     features: [
-      '1 uzman çalışma alanı',
-      'Aylık 200 otomatik randevu akışı',
-      'Masa QR kartı ve web sitesi butonu',
-      'Google ve Apple Takvim için isimsiz davet',
-      'Tek mesajla danışan kaydı silme (KVKK)',
+      '7/24 herkese açık danışan bilgi ve randevu linki',
+      'Yazdırılabilir yüksek çözünürlüklü Masa QR kartı ve web sitesi butonu',
+      'Çakışmasız takvim, Google ve Apple Takvim (.ics) davetleri',
+      'Anında randevu onayı ve 24 saat öncesi otomatik e-posta hatırlatma',
+      'Çoklu klinik profili, özel şablonlar ve tek tıkla SMS/WhatsApp hazırlığı',
+      'İsimsiz takvim ve şifreli veri korumasıyla tam gizlilik',
     ],
   },
   {
-    id: 'klinik',
-    name: 'Klinik',
-    subtitle: 'Yoğun seans temposundaki klinikler için en ideal paket',
-    monthlyAmount: 1490,
-    annualAmount: 1190,
-    monthlyPrice: '₺1.490',
-    annualPrice: '₺1.190',
-    annualTotal: 'Yıllık ₺14.280 faturalandırılır',
-    recommended: true,
-    ctaLabel: 'Ücretsiz Deneyin',
+    id: 'ozel-kurulum',
+    badge: 'Anahtar Teslim · İsteğe Bağlı',
+    name: 'Kliniğe Özel Kurulum & Özelleştirme',
+    subtitle:
+      'Kendi alan adıyla kurumsal yayına geçmek veya ek entegrasyon isteyen klinikler için.',
+    priceLabel: 'Özel Teklif',
+    priceUnit: '/ kurulum veya yıllık bakım',
+    priceNote: 'Kliniğinizin ihtiyaçlarına göre kapsam ve teslim planlanır',
+    featured: true,
+    ctaLabel: 'Kurulum İçin İncele',
     features: [
-      '3 uzmana kadar ayrı takvim ve şablon',
-      'Sınırsız randevu ve WhatsApp karşılama',
-      'Sesli mesaj algılama ve otomatik saat önerisi',
-      'Tek tıkla sohbeti uzmana devretme',
-      '24 saatlik SMS hatırlatma kuyruğu',
-    ],
-  },
-  {
-    id: 'merkez',
-    name: 'Merkez',
-    subtitle: 'Çok uzmanlı ve çok odalı danışmanlık merkezleri için',
-    monthlyAmount: 2990,
-    annualAmount: 2390,
-    monthlyPrice: '₺2.990',
-    annualPrice: '₺2.390',
-    annualTotal: 'Yıllık ₺28.680 faturalandırılır',
-    ctaLabel: 'Merkez Hesabı Aç',
-    features: [
-      '10 uzmana kadar merkezi yönetim',
-      'Çoklu oda / şube müsaitlik kuralları',
-      'Cevapsız çağrı SMS karşılama akışı',
-      'Kliniğe özel karşılama ve hatırlatma metinleri',
-      'Özel hesap temsilcisi ve ekip eğitimi',
+      'Kendi alan adınızdan (örn. randevu@kliniginiz.com) otomatik e-posta gönderimi',
+      'Resmi Meta WhatsApp Business API kurulumu ve canlı otomasyon',
+      'İki yönlü Google Takvim senkronizasyonu ve haftalık özel çalışma/mola günleri',
+      'Kliniğe özel alan adı, marka renkleri ve kurumsal kimlik uyarlaması',
+      'Birebir kurulum desteği, ekip eğitimi ve isteğe bağlı kaynak kod teslimi',
     ],
   },
 ];
@@ -88,9 +64,9 @@ const PRICING_TIERS: readonly PricingTier[] = [
 const COMMERCIAL_FAQS = [
   {
     id: 'whatsapp-number',
-    question: 'Hangi özellikler hemen gerçek olarak çalışır, hangileri simülasyondur?',
+    question: 'Hangi özellikler hemen gerçek olarak çalışır, hangileri demo amaçlıdır?',
     answer:
-      'Masa QR kartı, web sitenize eklenen WhatsApp randevu butonu, hazır WhatsApp yönlendirme bağlantıları, randevu ve şablon kayıtlarınız, Google/Apple Takvim davetleri ve telefonunuzdan açılan hazır SMS hatırlatmaları hemen gerçek olarak çalışır. Uygulama içindeki WhatsApp sohbet ekranı ve panel içi toplu SMS butonu ise canlı deneme ve akış provası için interaktif simülasyon olarak sunulur.',
+      '7/24 herkese açık danışan bilgi ve randevu sayfası, yazdırılabilir Masa QR kartı, web sitesi butonu, hazır WhatsApp bağlantıları, randevu ve şablon kayıtlarınız, Google/Apple Takvim davetleri, anında onay ve 24 saat öncesi otomatik e-posta hatırlatmaları hemen gerçek olarak çalışır. Panel içindeki sohbet ekranı ve toplu SMS önizlemesi ise akışı güvenle test edebilmeniz için interaktif simülatör olarak sunulur.',
   },
   {
     id: 'natural-assistant',
@@ -279,78 +255,35 @@ export function ValueCalculatorSection({ onOpenAuth }: CommercialAuthProps) {
 }
 
 export function PricingSection({ onOpenAuth }: CommercialAuthProps) {
-  const [billing, setBilling] = useState<BillingCycle>('annual');
-
   return (
     <section
       id="fiyatlandirma"
       className="scroll-mt-20 bg-white dark:bg-[#0B1222] border-b border-slate-200/75 dark:border-slate-800/80"
     >
       <div className="max-w-[1200px] mx-auto px-4 sm:px-8 py-14 sm:py-18 lg:py-24 space-y-10">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
-          <div className="max-w-xl space-y-2.5">
-            <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-              Şeffaf Fiyatlandırma
-            </p>
-            <h2 className="text-2xl sm:text-4xl font-bold tracking-[-0.025em] text-[#0F172A] dark:text-slate-50 font-display leading-tight text-balance">
-              Kliniğinizin ölçeğine uygun sade paketler.
-            </h2>
-            <p className="text-sm sm:text-[15px] text-slate-600 dark:text-slate-400 leading-relaxed">
-              Gizli kurulum ücreti veya uzun vadeli sözleşme yok. İstediğiniz zaman paket
-              değiştirin ya da iptal edin.
-            </p>
-          </div>
-
-          <div
-            role="group"
-            aria-label="Faturalandırma dönemi"
-            className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 self-start md:self-auto"
-          >
-            <button
-              type="button"
-              aria-pressed={billing === 'monthly'}
-              onClick={() => setBilling('monthly')}
-              className={cn(
-                'px-3.5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0',
-                billing === 'monthly'
-                  ? 'bg-white dark:bg-slate-800 text-[#0F172A] dark:text-slate-50 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-              )}
-            >
-              Aylık
-            </button>
-            <button
-              type="button"
-              aria-pressed={billing === 'annual'}
-              onClick={() => setBilling('annual')}
-              className={cn(
-                'px-3.5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0',
-                billing === 'annual'
-                  ? 'bg-[#0F172A] dark:bg-emerald-500 text-white dark:text-slate-950 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-              )}
-            >
-              Yıllık · %20 İndirim
-            </button>
-          </div>
+        <div className="max-w-2xl space-y-2.5">
+          <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+            Kullanım ve Kurulum Seçenekleri
+          </p>
+          <h2 className="text-2xl sm:text-4xl font-bold tracking-[-0.025em] text-[#0F172A] dark:text-slate-50 font-display leading-tight text-balance">
+            Hemen ücretsiz kullanın; dilerseniz kliniğinize özel canlıya alalım.
+          </h2>
+          <p className="text-sm sm:text-[15px] text-slate-600 dark:text-slate-400 leading-relaxed">
+            Tüm temel randevu, QR ve 7/24 danışan asistanı özellikleri kredi kartı
+            gerekmeden açıktır. Kendi alan adıyla özel kurulum isteyen klinikler için
+            anahtar teslim destek sağlanır.
+          </p>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
-          {PRICING_TIERS.map((tier) => {
-            const isDark = Boolean(tier.recommended);
-            const activePrice =
-              billing === 'annual' ? tier.annualPrice : tier.monthlyPrice;
-            const annualSavings = computeAnnualSavings(
-              tier.monthlyAmount,
-              tier.annualAmount
-            );
-            const planLabel = `${tier.name} (${billing === 'annual' ? 'Yıllık' : 'Aylık'})`;
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch max-w-5xl">
+          {EDITION_OPTIONS.map((option) => {
+            const isDark = Boolean(option.featured);
 
             return (
               <article
-                key={tier.id}
+                key={option.id}
                 className={cn(
-                  'rounded-2xl p-6 sm:p-7 flex flex-col justify-between gap-7 border transition-all duration-150',
+                  'rounded-2xl p-6 sm:p-8 flex flex-col justify-between gap-7 border transition-all duration-150',
                   isDark
                     ? 'bg-obsidian-grid text-white border-slate-800 dark:border-emerald-500/40 shadow-2xl shadow-slate-950/15 dark:shadow-black/50 hover:border-emerald-500/60'
                     : 'bg-[#F8FAFC] dark:bg-[#0F172A] text-[#0F172A] dark:text-slate-100 border-slate-200/85 dark:border-slate-800 hover:-translate-y-[2px] hover:border-slate-300 dark:hover:border-slate-700 hover:shadow-md hover:shadow-slate-900/[0.04]'
@@ -358,47 +291,51 @@ export function PricingSection({ onOpenAuth }: CommercialAuthProps) {
               >
                 <div className="space-y-6">
                   <div className="space-y-2">
-                    {isDark && (
-                      <p className="text-xs font-semibold text-[#10B981]">
-                        En Çok Tercih Edilen
-                      </p>
-                    )}
+                    <span
+                      className={cn(
+                        'inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold',
+                        isDark
+                          ? 'bg-emerald-500/15 text-[#10B981] border border-emerald-500/30'
+                          : 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-500/30'
+                      )}
+                    >
+                      {option.badge}
+                    </span>
                     <h3
                       className={cn(
-                        'text-xl font-bold font-display tracking-tight',
+                        'text-xl sm:text-2xl font-bold font-display tracking-tight pt-1',
                         isDark ? 'text-white' : 'text-[#0F172A] dark:text-slate-50'
                       )}
                     >
-                      {tier.name}
+                      {option.name}
                     </h3>
                     <p
                       className={cn(
-                        'text-xs leading-relaxed min-h-[2.5rem]',
+                        'text-xs sm:text-[13px] leading-relaxed',
                         isDark ? 'text-slate-300' : 'text-slate-600 dark:text-slate-400'
                       )}
                     >
-                      {tier.subtitle}
+                      {option.subtitle}
                     </p>
                   </div>
 
                   <div
-                    key={billing}
                     className={cn(
-                      'pb-6 border-b space-y-1.5 animate-enter',
+                      'pb-6 border-b space-y-1.5',
                       isDark
                         ? 'border-white/10'
                         : 'border-slate-200/85 dark:border-slate-800'
                     )}
                   >
-                    <div className="flex items-baseline gap-1.5">
+                    <div className="flex items-baseline gap-2 flex-wrap">
                       <span
-                        data-testid={`price-${tier.id}`}
+                        data-testid={`price-${option.id}`}
                         className={cn(
-                          'text-4xl font-extrabold font-display tracking-tight tabular-nums',
+                          'text-3xl sm:text-4xl font-extrabold font-display tracking-tight tabular-nums',
                           isDark ? 'text-white' : 'text-[#0F172A] dark:text-slate-50'
                         )}
                       >
-                        {activePrice}
+                        {option.priceLabel}
                       </span>
                       <span
                         className={cn(
@@ -406,40 +343,25 @@ export function PricingSection({ onOpenAuth }: CommercialAuthProps) {
                           isDark ? 'text-slate-400' : 'text-slate-500 dark:text-slate-400'
                         )}
                       >
-                        / ay + KDV
+                        {option.priceUnit}
                       </span>
                     </div>
                     <p
                       className={cn(
-                        'text-[11px] tabular-nums',
+                        'text-[11.5px]',
                         isDark ? 'text-slate-400' : 'text-slate-500 dark:text-slate-400'
                       )}
                     >
-                      {billing === 'annual'
-                        ? tier.annualTotal
-                        : 'Aylık esnek ödeme · Taahhütsüz'}
+                      {option.priceNote}
                     </p>
-                    {billing === 'annual' && annualSavings > 0 && (
-                      <p
-                        data-testid={`savings-${tier.id}`}
-                        className={cn(
-                          'text-[11px] font-semibold tabular-nums',
-                          isDark
-                            ? 'text-[#10B981]'
-                            : 'text-emerald-700 dark:text-emerald-400'
-                        )}
-                      >
-                        Yılda ₺{annualSavings.toLocaleString('tr-TR')} tasarruf
-                      </p>
-                    )}
                   </div>
 
                   <ul className="space-y-3">
-                    {tier.features.map((feat) => (
+                    {option.features.map((feat) => (
                       <li
                         key={feat}
                         className={cn(
-                          'flex items-start gap-2.5 text-xs leading-relaxed',
+                          'flex items-start gap-2.5 text-xs sm:text-[13px] leading-relaxed',
                           isDark ? 'text-slate-200' : 'text-slate-700 dark:text-slate-300'
                         )}
                       >
@@ -460,15 +382,15 @@ export function PricingSection({ onOpenAuth }: CommercialAuthProps) {
 
                 <button
                   type="button"
-                  onClick={() => onOpenAuth('register', planLabel)}
+                  onClick={() => onOpenAuth('register', option.name)}
                   className={cn(
-                    'w-full py-3 px-4 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap',
+                    'w-full py-3 px-4 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-2 transition-all active:scale-[0.99] cursor-pointer whitespace-nowrap',
                     isDark
                       ? 'bg-[#10B981] hover:bg-emerald-400 text-slate-950 font-bold'
                       : 'bg-[#0F172A] hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 dark:border dark:border-slate-700 text-white'
                   )}
                 >
-                  {tier.ctaLabel}
+                  {option.ctaLabel}
                   <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
               </article>
@@ -476,14 +398,14 @@ export function PricingSection({ onOpenAuth }: CommercialAuthProps) {
           })}
         </div>
 
-        <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs text-slate-500 dark:text-slate-400 pt-1">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-500 dark:text-slate-400 pt-1">
           <span>Anında canlı demo</span>
           <span aria-hidden="true">·</span>
           <span>Kredi kartı gerekmez</span>
           <span aria-hidden="true">·</span>
           <span>Kurulum 3 dakika</span>
           <span aria-hidden="true">·</span>
-          <span>Taahhütsüz iptal</span>
+          <span>Taahhütsüz kullanım</span>
         </div>
       </div>
     </section>

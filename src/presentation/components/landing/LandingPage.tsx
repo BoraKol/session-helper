@@ -128,7 +128,7 @@ const SECTOR_DEMO_SCENARIOS: Record<
 const NAV_ITEMS = [
   { id: 'ozellikler', label: 'Özellikler' },
   { id: 'sektorler', label: 'Önizleme' },
-  { id: 'fiyatlandirma', label: 'Fiyatlandırma' },
+  { id: 'fiyatlandirma', label: 'Planlar' },
   { id: 'sss', label: 'SSS' },
 ] as const;
 

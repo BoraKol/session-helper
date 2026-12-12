@@ -550,3 +550,72 @@ test('qr & scheduling regression: Turkish phone normalization, real Meet launche
   assert.equal(queueWithoutSession.items.length, 1);
   assert.equal(queueWithoutSession.items[0].recipientMasked, '+90 532 *** ** 67');
 });
+
+test('concierge workflow regressions: working hours, partial overlap+buffer, and Turkish weekday parsing', () => {
+  const config = SECTOR_TEMPLATES.psychology; // workStart 09:30, workEnd 20:30, buffer 15
+  // Base date: 2026-12-12 is Saturday (getDay() === 6)
+  const nowISO = '2026-12-12T10:00:00.000Z';
+  const session: ChatSession = {
+    sessionId: 'sess-reg',
+    hashedPhone: 'c'.repeat(64),
+    displayPhoneMasked: '+90 532 *** ** 00',
+    localClientName: 'Ali Demir',
+    consentStatus: 'CONSENT_GRANTED',
+    humanTakeover: false,
+    messages: [],
+    intakeAnswers: {},
+    updatedAt: nowISO,
+  };
+
+  // 1. Out-of-working-hours booking ("03:00") must be rejected
+  const outOfHours = processConciergeMessage({
+    config,
+    session,
+    bookings: [],
+    text: 'Yarın 03:00 için randevu alayım',
+    nowISO,
+  });
+  assert.equal(outOfHours.createdBooking, undefined);
+  assert.match(outOfHours.newMessages.at(-1)?.text ?? '', /09:30/);
+
+  // 2. Partial overlap inside an existing 10:00-10:50 booking ("10:30") must be rejected
+  const existing = createZeroPiiBooking({
+    config,
+    service: config.services[1], // 50 dk
+    mode: 'Online',
+    date: '2026-12-13',
+    startTime: '10:00',
+    sessionId: 'other',
+    hashedPhone: 'd'.repeat(64),
+    localClientName: 'Başka Danışan',
+    intakeAnswers: {},
+  });
+  const partialOverlap = processConciergeMessage({
+    config,
+    session,
+    bookings: [existing],
+    text: 'Yarın 10:30 için online ön görüşme',
+    nowISO,
+  });
+  assert.equal(partialOverlap.createdBooking, undefined);
+  assert.match(partialOverlap.newMessages.at(-1)?.text ?? '', /çakışıyor/i);
+
+  // 3. Turkish Unicode weekdays ("Salı" -> 2026-12-15, "Çarşamba" -> 2026-12-16)
+  const tuesdayRes = processConciergeMessage({
+    config,
+    session,
+    bookings: [],
+    text: 'Salı 14:00 için online ön görüşme',
+    nowISO,
+  });
+  assert.equal(tuesdayRes.createdBooking?.date, '2026-12-15');
+
+  const wednesdayRes = processConciergeMessage({
+    config,
+    session,
+    bookings: [],
+    text: 'Çarşamba 15:00 için online ön görüşme',
+    nowISO,
+  });
+  assert.equal(wednesdayRes.createdBooking?.date, '2026-12-16');
+});

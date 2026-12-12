@@ -261,7 +261,7 @@ export class HybridComputeEngine implements IComputeEngine {
     if (workerResult.purged) return false;
     if (input.session.humanTakeover) return false;
     if (isErasureCommand(input.text)) return false;
-    if (detectSensitiveMedicalContent(input.text)) return false;
+    if (detectSensitiveMedicalContent(input.text).detected) return false;
     if (
       input.session.consentStatus !== 'CONSENT_GRANTED' &&
       !isExplicitConsent(input.text)

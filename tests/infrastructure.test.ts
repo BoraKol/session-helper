@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { HybridComputeEngine } from '../src/application/hybrid-compute-engine';
 import { WorkspaceUseCases } from '../src/application/use-cases/workspace-use-cases';
 import { WorkerComputeEngine } from '../src/application/workers/worker-client';
 import type { WorkspaceSnapshot } from '../src/domain/entities';
@@ -213,4 +214,77 @@ test('use-cases: cancelling a booking frees the slot and restoring blocks confli
   assert.equal(manualB.createdBooking.clinicId, clinicB.id);
 
   engine.dispose();
+});
+
+test('hybrid-compute-engine: invokes /api/ai/chat for consented non-medical turns and blocks medical turns', async () => {
+  const logger = new AppLogger('silent');
+  const worker = new WorkerComputeEngine(logger);
+  let aiCallCount = 0;
+
+  const mockBackend = {
+    aiStatus: {
+      enabled: true,
+      minModel: 'gemini-3.5-flash',
+      loadLevel: 'low' as const,
+      pool: ['gemini-3.5-flash'],
+    },
+    resolveMode: async () => 'neon-postgres' as const,
+    updateAiTelemetry: () => {},
+    requestJson: async (path: string) => {
+      if (path === '/api/ai/chat') {
+        aiCallCount += 1;
+        return {
+          fallback: false,
+          reply: { replyText: 'Gemini doğal Türkçe yanıtı.' },
+          meta: {
+            modelUsed: 'gemini-3.5-flash',
+            loadLevel: 'low',
+            attemptedModels: ['gemini-3.5-flash'],
+            latencyMs: 42,
+          },
+        };
+      }
+      throw new Error(`Unexpected path: ${path}`);
+    },
+  };
+
+  const hybrid = new HybridComputeEngine(
+    worker,
+    mockBackend as unknown as ConstructorParameters<typeof HybridComputeEngine>[1],
+    logger
+  );
+
+  const nowISO = '2026-12-12T10:00:00.000Z';
+  const baseSession = {
+    sessionId: 'sess-ai',
+    hashedPhone: 'e'.repeat(64),
+    displayPhoneMasked: '+90 532 *** ** 11',
+    localClientName: 'Selin Kaya',
+    consentStatus: 'CONSENT_GRANTED' as const,
+    humanTakeover: false,
+    messages: [],
+    intakeAnswers: {},
+    updatedAt: nowISO,
+  };
+
+  const normalTurn = await hybrid.processClientMessage({
+    config: SECTOR_TEMPLATES.psychology,
+    session: baseSession,
+    bookings: [],
+    text: 'Yarın akşam müsait saatiniz var mı?',
+    nowISO,
+  });
+  assert.equal(aiCallCount, 1, 'Consented non-medical turn MUST invoke /api/ai/chat');
+  assert.equal(normalTurn.newMessages.at(-1)?.text, 'Gemini doğal Türkçe yanıtı.');
+
+  await hybrid.processClientMessage({
+    config: SECTOR_TEMPLATES.psychology,
+    session: baseSession,
+    bookings: [],
+    text: 'Antidepresan dozumu artırdım, tanı koyar mısınız?',
+    nowISO,
+  });
+  assert.equal(aiCallCount, 1, 'Medical turn MUST NEVER be forwarded to /api/ai/chat');
+
+  hybrid.dispose();
 });

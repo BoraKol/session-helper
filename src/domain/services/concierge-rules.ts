@@ -22,6 +22,7 @@ import {
   generateSafeId,
   getAvailableSlots,
   getTomorrowDateISO,
+  parseMinutes,
   toLocalDateISO,
 } from './scheduling-service';
 import { ENTRY_TRIGGERS } from './sector-templates';
@@ -106,7 +107,7 @@ function resolveRequestedDate(text: string, baseDate: Date): string {
   }
 
   for (const day of DAY_NAMES_TR) {
-    if (new RegExp(`\\b${day.keyword}\\b`, 'i').test(lower)) {
+    if (new RegExp(`(?:^|[^\\p{L}])${day.keyword}(?=$|[^\\p{L}])`, 'iu').test(lower)) {
       const currentDay = baseDate.getDay();
       let diff = (day.weekday - currentDay + 7) % 7;
       if (diff === 0) diff = 7;
@@ -510,7 +511,7 @@ const handleSchedulingIntent: PipelineHandler = (ctx) => {
     return;
   }
 
-  // Exact time selected -> check slot availability and create Zero-PII booking!
+  // Exact time selected -> verify working hours & full range overlap (with buffer) before booking!
   if (timeWindow.exactTime) {
     const allSlotsForDay = getAvailableSlots({
       config: ctx.config,
@@ -519,12 +520,37 @@ const handleSchedulingIntent: PipelineHandler = (ctx) => {
       existingBookings: ctx.bookings,
     });
 
-    const isOccupied = ctx.bookings.some(
-      (b) =>
-        b.date === targetDate &&
-        b.status === 'Onaylandı' &&
-        b.startTime === timeWindow.exactTime
-    );
+    const requestedStart = parseMinutes(timeWindow.exactTime, -1);
+    const requestedEnd = requestedStart + service.durationMinutes;
+    const workStartMin = parseMinutes(ctx.config.workStart || '09:00', 9 * 60);
+    const workEndMin = parseMinutes(ctx.config.workEnd || '20:00', 20 * 60);
+    const buffer = Math.max(0, ctx.config.bufferMinutes ?? 15);
+
+    if (requestedStart < workStartMin || requestedEnd > workEndMin) {
+      const alternatives = allSlotsForDay.slice(0, 3).map((s) => s.startTime);
+      ctx.sessionPatch.lastToolCall = 'check_availability()';
+      pushAudit(
+        ctx,
+        'CONCIERGE_ARAC_CAGRISI',
+        'Çalışma saatleri dışı talep; uygun saatler önerildi',
+        `${targetDate} ${timeWindow.exactTime} çalışma saatleri (${ctx.config.workStart}–${ctx.config.workEnd}) dışında`
+      );
+      ctx.newMessages.push({
+        id: generateSafeId('m'),
+        sender: 'ai',
+        text: `Çalışma saatlerimiz ${ctx.config.workStart}–${ctx.config.workEnd} arasındadır. ${formatDateShortTR(targetDate)} için uygun saatlerimiz: ${alternatives.join(', ') || 'ertesi gün uygun slotlar mevcut'}. Hangisini ayıralım?`,
+        timestamp: new Date(ctx.now.getTime() + 10).toISOString(),
+      });
+      ctx.handled = true;
+      return;
+    }
+
+    const isOccupied = ctx.bookings.some((b) => {
+      if (b.date !== targetDate || b.status !== 'Onaylandı') return false;
+      const bStart = parseMinutes(b.startTime, 0);
+      const bEnd = parseMinutes(b.endTime, bStart + service.durationMinutes);
+      return requestedStart < bEnd + buffer && requestedEnd + buffer > bStart;
+    });
 
     if (isOccupied) {
       const alternatives = allSlotsForDay.slice(0, 3).map((s) => s.startTime);
