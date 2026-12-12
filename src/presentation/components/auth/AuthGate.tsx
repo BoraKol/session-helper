@@ -152,16 +152,20 @@ export function AuthGate({
         />
 
         <div className="relative z-10 flex items-center justify-between gap-4">
-          <div className="inline-flex items-center gap-2.5 text-lg font-bold tracking-tight font-display">
+          <button
+            type="button"
+            onClick={onBackToLanding}
+            className="inline-flex items-center gap-2.5 text-lg font-bold tracking-tight font-display text-white hover:opacity-90 transition-opacity cursor-pointer"
+          >
             <BrandMark variant="glass" />
             Session Helper
-          </div>
+          </button>
 
           {onBackToLanding && (
             <button
               type="button"
               onClick={onBackToLanding}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-300 hover:text-white transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-medium text-white transition-colors cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
               Tanıtım sayfası
@@ -207,6 +211,19 @@ export function AuthGate({
 
       {/* Right Interactive Auth Surface */}
       <main className="relative flex-1 bg-dot-grid flex flex-col items-center justify-center px-4 py-8 sm:px-8 sm:py-10">
+        {onBackToLanding && (
+          <div className="hidden lg:block absolute top-6 left-6 z-10">
+            <button
+              type="button"
+              onClick={onBackToLanding}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/90 dark:bg-slate-900/90 hover:bg-white dark:hover:bg-slate-800 border border-slate-200/90 dark:border-slate-800 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-[#0F172A] dark:hover:text-white shadow-xs transition-colors cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              Ana sayfaya dön
+            </button>
+          </div>
+        )}
+
         <div className="hidden lg:block absolute top-6 right-6 z-10">
           <ThemeToggle variant="segmented" />
         </div>
@@ -267,6 +284,13 @@ export function AuthGate({
                       setMode('login');
                       setErrorText(null);
                       setInfoText(null);
+                      if (typeof window !== 'undefined') {
+                        window.history.replaceState(
+                          window.history.state,
+                          '',
+                          '/giris'
+                        );
+                      }
                     }}
                     className={cn(
                       'py-2 rounded-lg text-xs font-semibold transition-all duration-150 cursor-pointer whitespace-nowrap',
@@ -285,6 +309,13 @@ export function AuthGate({
                       setMode('register');
                       setErrorText(null);
                       setInfoText(null);
+                      if (typeof window !== 'undefined') {
+                        window.history.replaceState(
+                          window.history.state,
+                          '',
+                          '/kayit'
+                        );
+                      }
                     }}
                     className={cn(
                       'py-2 rounded-lg text-xs font-semibold transition-all duration-150 cursor-pointer whitespace-nowrap',

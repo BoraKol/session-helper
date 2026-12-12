@@ -63,14 +63,35 @@ export default function App() {
   return <AuthenticatedWorkspaceApp />;
 }
 
+function readAuthRouteFromLocation(): {
+  view: 'landing' | 'auth';
+  mode: 'login' | 'register';
+} {
+  if (typeof window === 'undefined') {
+    return { view: 'landing', mode: 'login' };
+  }
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('resetToken')) {
+    return { view: 'auth', mode: 'login' };
+  }
+  const path = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+  if (path === '/kayit') {
+    return { view: 'auth', mode: 'register' };
+  }
+  if (path === '/giris') {
+    return { view: 'auth', mode: 'login' };
+  }
+  return { view: 'landing', mode: 'login' };
+}
+
 function AuthenticatedWorkspaceApp() {
   const ws = useWorkspace();
-  const [unauthView, setUnauthView] = useState<'landing' | 'auth'>(() => {
-    if (typeof window === 'undefined') return 'landing';
-    const params = new URLSearchParams(window.location.search);
-    return params.get('resetToken') ? 'auth' : 'landing';
-  });
-  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [unauthView, setUnauthView] = useState<'landing' | 'auth'>(
+    () => readAuthRouteFromLocation().view
+  );
+  const [authMode, setAuthMode] = useState<'login' | 'register'>(
+    () => readAuthRouteFromLocation().mode
+  );
   const [resetToken, setResetToken] = useState<string | null>(() => {
     if (typeof window === 'undefined') return null;
     return new URLSearchParams(window.location.search).get('resetToken');
@@ -81,6 +102,58 @@ function AuthenticatedWorkspaceApp() {
   const [resendSending, setResendSending] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
   const verifyHandledRef = useRef(false);
+
+  // Sync browser Back/Forward navigation between Landing (/) and Auth (/giris, /kayit)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onPopState = () => {
+      const next = readAuthRouteFromLocation();
+      setUnauthView(next.view);
+      setAuthMode(next.mode);
+      if (next.view === 'landing') {
+        setSelectedPlan(null);
+        setResetToken(null);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  // Keep URL clean at '/' once signed in to the workspace
+  useEffect(() => {
+    if (typeof window === 'undefined' || !ws.user || resetToken) return;
+    const path = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+    if (path === '/giris' || path === '/kayit') {
+      window.history.replaceState({}, '', '/');
+    }
+  }, [ws.user, resetToken]);
+
+  function openAuthScreen(mode: 'login' | 'register', planName?: string) {
+    setAuthMode(mode);
+    setSelectedPlan(mode === 'register' ? (planName ?? null) : null);
+    setUnauthView('auth');
+    if (typeof window !== 'undefined') {
+      const targetPath = mode === 'register' ? '/kayit' : '/giris';
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState({ shView: 'auth', mode }, '', targetPath);
+      }
+      window.scrollTo({ top: 0 });
+    }
+  }
+
+  function returnToLanding() {
+    setSelectedPlan(null);
+    setResetToken(null);
+    setUnauthView('landing');
+    if (typeof window !== 'undefined') {
+      const state = window.history.state as { shView?: string } | null;
+      if (state?.shView === 'auth') {
+        window.history.back();
+      } else if (window.location.pathname !== '/') {
+        window.history.replaceState({}, '', '/');
+      }
+    }
+  }
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -156,11 +229,7 @@ function AuthenticatedWorkspaceApp() {
             selectedPlan={selectedPlan}
             storageMode={ws.storageMode}
             onResetComplete={() => setResetToken(null)}
-            onBackToLanding={() => {
-              setSelectedPlan(null);
-              setResetToken(null);
-              setUnauthView('landing');
-            }}
+            onBackToLanding={returnToLanding}
           />
           <Toast
             message={ws.toastMessage}
@@ -175,11 +244,7 @@ function AuthenticatedWorkspaceApp() {
       <>
         <LandingPage
           onEnterDemo={() => void ws.enterDemo()}
-          onOpenAuth={(mode, planName) => {
-            setAuthMode(mode);
-            setSelectedPlan(mode === 'register' ? (planName ?? null) : null);
-            setUnauthView('auth');
-          }}
+          onOpenAuth={openAuthScreen}
         />
         <Toast
           message={ws.toastMessage}
@@ -214,12 +279,14 @@ function AuthenticatedWorkspaceApp() {
         onResetDemo={() => void ws.resetDemoSession()}
         onUpgradeFromDemo={() => {
           void ws.logout();
-          setAuthMode('register');
-          setUnauthView('auth');
+          openAuthScreen('register');
         }}
         onLogout={() => {
           void ws.logout();
           setUnauthView('landing');
+          if (typeof window !== 'undefined' && window.location.pathname !== '/') {
+            window.history.replaceState({}, '', '/');
+          }
         }}
       />
 
