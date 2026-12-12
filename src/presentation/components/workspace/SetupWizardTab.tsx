@@ -991,7 +991,7 @@ export default function SetupWizardTab({
                   Web Sitesi Butonu
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Sitenizin sağ alt köşesine tek satırla ekleyin (statik CDN).
+                  Sitenizin sağ alt köşesine kolayca ekleyin.
                 </p>
               </div>
               <button

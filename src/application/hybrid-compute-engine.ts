@@ -344,22 +344,27 @@ export class HybridComputeEngine implements IComputeEngine {
           timestamp: nowISO,
           eventType: 'TAKVIM_SIFIR_PII',
           hashedSessionRef: shortHashRef(input.session.hashedPhone),
-          summary: `Zero-PII randevu oluşturuldu (${createdBooking.zeroPiiCalendarTitle})`,
-          detail: `${createdBooking.date} ${createdBooking.startTime} · Gemini + deterministik çakışma doğrulaması`,
+          summary: `İsimsiz takvim randevusu oluşturuldu (${createdBooking.zeroPiiCalendarTitle})`,
+          detail: `${createdBooking.date} ${createdBooking.startTime} · Çakışma ve mola kontrolünden geçti`,
           severity: 'success',
         });
       }
     }
 
     if (meta) {
+      this.logger.info('ai', 'Adaptive Gemini turn completed', {
+        modelUsed: meta.modelUsed,
+        loadLevel: meta.loadLevel,
+        latencyMs: meta.latencyMs,
+      });
       sessionPatch.lastToolCall = `adaptive_gemini:${meta.modelUsed}`;
       auditLogs.push({
         id: generateSafeId('log'),
         timestamp: nowISO,
         eventType: 'CONCIERGE_ARAC_CAGRISI',
         hashedSessionRef: shortHashRef(input.session.hashedPhone),
-        summary: `Adaptif AI: ${meta.modelUsed} (${loadLabelTR(meta.loadLevel)})`,
-        detail: `${meta.latencyMs}ms · Denenen: ${meta.attemptedModels.join(' → ')}`,
+        summary: 'Akıllı asistan yanıtı oluşturuldu',
+        detail: `Çalışma saatleri ve müsait slotlar kontrol edildi (${loadLabelTR(meta.loadLevel)})`,
         severity: 'info',
       });
     }

@@ -335,11 +335,11 @@ export function LandingPage({ onOpenAuth, onEnterDemo }: LandingPageProps) {
                     </button>
                   </div>
                   <p className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span>%100 Ücretsiz</span>
-                    <span aria-hidden="true">·</span>
-                    <span>Dış ücretli API yok</span>
+                    <span>Kredi kartı gerekmez</span>
                     <span aria-hidden="true">·</span>
                     <span>Kurulum 3 dakika</span>
+                    <span aria-hidden="true">·</span>
+                    <span>Taahhütsüz</span>
                   </p>
                 </div>
 
@@ -357,7 +357,7 @@ export function LandingPage({ onOpenAuth, onEnterDemo }: LandingPageProps) {
                       &lt; 1 sn
                     </p>
                     <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                      Web Worker yanıtı
+                      Anında yanıt süresi
                     </p>
                   </div>
                   <div>
@@ -499,7 +499,7 @@ export function LandingPage({ onOpenAuth, onEnterDemo }: LandingPageProps) {
                     Anında Takvim Daveti
                   </p>
                   <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                    Onaylanan randevu için .ics takvim daveti ve görüşme bağlantısı
+                    Onaylanan randevu için otomatik takvim daveti ve görüşme bağlantısı
                     hazırlar.
                   </p>
                 </div>
@@ -618,8 +618,8 @@ export function LandingPage({ onOpenAuth, onEnterDemo }: LandingPageProps) {
                     02. Masa QR Kartı ve Hazır Kanallar
                   </h3>
                   <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                    Bekleme alanınız için indirilebilir PNG masa kartı, Instagram profil
-                    bağlantısı ve web sitenize tek satırla eklenen WhatsApp butonu hazır.
+                    Bekleme alanınız için baskıya hazır masa QR kartı, Instagram profil
+                    bağlantısı ve web sitenize kolayca eklenen WhatsApp randevu butonu hazır.
                   </p>
                 </div>
                 <button
@@ -741,10 +741,10 @@ export function LandingPage({ onOpenAuth, onEnterDemo }: LandingPageProps) {
                 {privacyLens === 'cloud' && (
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <span className="text-emerald-400 font-medium">
-                      Danışan adları tarayıcınızda AES-256-GCM ile şifrelenir
+                      Danışan bilgileri uçtan uca şifreli özel alanda korunur
                     </span>
                     <span className="text-slate-400 text-[11px] shrink-0">
-                      Üçüncü taraf sunuculara kişisel veri aktarılmaz
+                      Yalnızca yetkili klinik uzmanınız tarafından görüntülenir
                     </span>
                   </div>
                 )}
@@ -1161,17 +1161,17 @@ export function LandingPage({ onOpenAuth, onEnterDemo }: LandingPageProps) {
                 {
                   step: '01',
                   title: 'Çalışma alanınızı açın ve kliniğinizi tanımlayın',
-                  desc: 'Ücretsiz demo veya yerel hesabınızla giriş yapın; hizmetlerinizi, çalışma saatlerinizi ve asistan adını belirleyin.',
+                  desc: 'Ücretsiz hesabınızı açın; hizmetlerinizi, seans sürelerinizi, mola aralıklarınızı ve asistan adını birkaç dakikada belirleyin.',
                 },
                 {
                   step: '02',
                   title: 'QR kartı ve WhatsApp bağlantılarını paylaşın',
-                  desc: 'Masa QR kartını indirin, web sitenize tek satırlık butonu ekleyin veya cevapsız çağrı SMS bağlantısını kopyalayın.',
+                  desc: 'Masa QR kartını indirin, web sitenize WhatsApp randevu butonunu ekleyin veya cevapsız çağrı SMS bağlantısını paylaşın.',
                 },
                 {
                   step: '03',
                   title: 'Randevuları tek panelden yönetin',
-                  desc: 'Onaylanan randevuları takviminizde takip edin, gerektiğinde sohbeti devralın ve .ics davetlerini tek tıkla aktarın.',
+                  desc: 'Onaylanan randevuları takviminizde takip edin, gerektiğinde sohbeti devralın ve 24 saat öncesi hatırlatmaları tek tıkla gönderin.',
                 },
               ].map((item) => (
                 <li
@@ -1202,14 +1202,15 @@ export function LandingPage({ onOpenAuth, onEnterDemo }: LandingPageProps) {
           <div className="bg-obsidian-grid text-white border border-slate-800 dark:border-emerald-500/30 rounded-3xl p-7 sm:p-12 lg:p-14 flex flex-col lg:flex-row lg:items-center justify-between gap-8 shadow-2xl shadow-slate-950/15 dark:shadow-black/60">
             <div className="space-y-3 max-w-xl">
               <p className="text-xs font-semibold text-[#10B981]">
-                %100 Ücretsiz · Sıfır Dış API
+                3 Dakikada Hazır · Kredi Kartı Gerekmez
               </p>
               <h2 className="text-2xl sm:text-4xl font-bold tracking-[-0.025em] text-white font-display leading-tight">
                 Randevu trafiğinizi düzenli ve güvenli hale getirin.
               </h2>
               <p className="text-sm text-slate-300 leading-relaxed">
-                Kredi kartı veya harici sunucu gerekmeden çalışma alanınızı hemen açın,
-                kendi kliniğinizin WhatsApp randevu akışını canlı test edin.
+                Seanslarınız bölünmeden her danışan mesajına anında dönün. Çalışma
+                alanınızı hemen açıp kendi kliniğinizin WhatsApp randevu akışını canlı
+                deneyin.
               </p>
             </div>
 

@@ -79,9 +79,6 @@ export default function App() {
     <div className="min-h-screen flex flex-col bg-dot-grid text-slate-900 dark:text-slate-100">
       <WorkspaceHeader
         user={ws.user}
-        workerMode={ws.workerMode}
-        storageMode={ws.storageMode}
-        aiStatus={ws.aiStatus}
         activeTab={ws.activeTab}
         onSelectTab={ws.setActiveTab}
         activeClinic={ws.activeClinic}
@@ -151,8 +148,8 @@ export default function App() {
                         Oturum ve randevu kayıtları kalıcı olarak silindi
                       </h2>
                       <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                        KVKK Madde 7 veri silme talebi uygulandı. Sohbet geçmişi ve
-                        ilişkili randevular kalıcı olarak kaldırıldı.
+                        KVKK veri silme talebi uygulandı. Sohbet geçmişi ve ilişkili
+                        randevular kalıcı olarak kaldırıldı.
                       </p>
                     </div>
                     <button

@@ -761,7 +761,9 @@ export default function SmsReminderQueueTab({
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                     <span>
                       {activeMetrics.charCount} / {SMS_BODY_MAX_LENGTH} karakter ·{' '}
-                      {activeMetrics.encoding}
+                      {activeMetrics.encoding === 'UCS-2'
+                        ? 'Türkçe Karakter'
+                        : 'Standart SMS'}
                     </span>
                     <span className="font-semibold text-slate-700 dark:text-slate-300">
                       {activeMetrics.segmentCount} SMS parçası
@@ -805,10 +807,10 @@ export default function SmsReminderQueueTab({
 
                   <a
                     href={buildNativeSmsUri(activeMessageBody)}
-                    title="Cihazın yerleşik SMS uygulamasıyla ücretsiz aç"
+                    title="Telefonunuzun SMS uygulamasıyla aç"
                     className="h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 transition-colors shrink-0"
                   >
-                    Cihaz SMS
+                    Telefonla Gönder
                     <ExternalLink className="w-3 h-3" aria-hidden="true" />
                   </a>
 

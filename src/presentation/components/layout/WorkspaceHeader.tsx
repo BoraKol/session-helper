@@ -1,7 +1,6 @@
 import { memo } from 'react';
-import { Cpu, Database, LogOut, Plus, RotateCcw, Sparkles } from 'lucide-react';
+import { LogOut, Plus, RotateCcw } from 'lucide-react';
 import type { SectorKey, StoredClinicProfile, UserAccount } from '@/domain/entities';
-import type { AiRuntimeStatus, StorageMode } from '@/domain/ports';
 import { presetClinicId, SECTOR_SHORT_LABELS } from '@/domain/services';
 import type { WorkspaceTab } from '@/presentation/context/WorkspaceContext';
 import { cn } from '@/presentation/utils/formatters';
@@ -25,9 +24,6 @@ const VIEW_TABS: ReadonlyArray<{ id: WorkspaceTab; label: string }> = [
 
 interface WorkspaceHeaderProps {
   user: UserAccount;
-  workerMode: 'worker' | 'main-fallback';
-  storageMode: StorageMode;
-  aiStatus: AiRuntimeStatus;
   activeTab: WorkspaceTab;
   onSelectTab: (tab: WorkspaceTab) => void;
   activeClinic: StoredClinicProfile | null;
@@ -127,9 +123,6 @@ const ClinicSwitcher = memo(function ClinicSwitcher({
 
 export const WorkspaceHeader = memo(function WorkspaceHeader({
   user,
-  workerMode,
-  storageMode,
-  aiStatus,
   activeTab,
   onSelectTab,
   activeClinic,
@@ -166,42 +159,6 @@ export const WorkspaceHeader = memo(function WorkspaceHeader({
               </span>
               <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 whitespace-nowrap">
                 <span>Randevu Asistanı</span>
-                {workerMode === 'worker' && (
-                  <span
-                    title="Hesaplamalar ayrı Web Worker thread üzerinde çalışır; UI akıcı kalır"
-                    className="hidden xl:inline-flex items-center gap-0.5 text-[10px] text-emerald-700 dark:text-emerald-400 font-medium"
-                  >
-                    <Cpu className="w-2.5 h-2.5" aria-hidden="true" />
-                    Worker
-                  </span>
-                )}
-                <span
-                  title={
-                    storageMode === 'neon-postgres' && !user.isDemo
-                      ? 'Veriler Vercel Serverless API üzerinden Neon PostgreSQL bulut veritabanında şifreli saklanır'
-                      : 'Demo/Yerel mod: veriler tarayıcınızda AES-256-GCM şifreli olarak tutulur'
-                  }
-                  className={cn(
-                    'hidden xl:inline-flex items-center gap-0.5 text-[10px] font-medium',
-                    storageMode === 'neon-postgres' && !user.isDemo
-                      ? 'text-sky-700 dark:text-sky-400'
-                      : 'text-slate-500 dark:text-slate-400'
-                  )}
-                >
-                  <Database className="w-2.5 h-2.5" aria-hidden="true" />
-                  {storageMode === 'neon-postgres' && !user.isDemo
-                    ? 'Neon DB'
-                    : 'Yerel'}
-                </span>
-                {aiStatus.enabled && (
-                  <span
-                    title={`Adaptif Gemini (${aiStatus.activeModel ?? aiStatus.minModel}) · Yoğunluk: ${aiStatus.loadLevel === 'high' ? 'Yüksek' : aiStatus.loadLevel === 'medium' ? 'Orta' : 'Düşük'} · Taban: ${aiStatus.minModel}`}
-                    className="hidden xl:inline-flex items-center gap-0.5 text-[10px] text-violet-700 dark:text-violet-400 font-medium"
-                  >
-                    <Sparkles className="w-2.5 h-2.5" aria-hidden="true" />
-                    {(aiStatus.activeModel ?? aiStatus.minModel).replace('gemini-', 'G-')}
-                  </span>
-                )}
               </span>
             </div>
           </a>

@@ -42,7 +42,7 @@ const PRICING_TIERS: readonly PricingTier[] = [
       '1 uzman çalışma alanı',
       'Aylık 200 otomatik randevu akışı',
       'Masa QR kartı ve web sitesi butonu',
-      'Harici takvim için isimsiz .ics daveti',
+      'Google ve Apple Takvim için isimsiz davet',
       'Tek mesajla danışan kaydı silme (KVKK)',
     ],
   },
@@ -90,31 +90,37 @@ const COMMERCIAL_FAQS = [
     id: 'whatsapp-number',
     question: 'Mevcut klinik WhatsApp numaramı değiştirmem gerekir mi?',
     answer:
-      'Hayır. Mevcut kliniğinizin kullandığı numara ve karşılama akışlarıyla çalışabilirsiniz. Kurulum ekranından aldığınız Masa QR kartı, web sitesi butonu ve SMS bağlantıları danışanlarınızı doğrudan kendi hattınıza yönlendirir.',
+      'Hayır. Kliniğinizin halihazırda kullandığı WhatsApp numarasıyla devam edersiniz. Bekleme alanınıza koyacağınız Masa QR kartı, Instagram profil bağlantınız ve web sitenizdeki randevu butonu danışanlarınızı doğrudan kendi hattınıza yönlendirir.',
+  },
+  {
+    id: 'natural-assistant',
+    question: 'Seans sırasında gelen mesajları gerçekten bir sekreter gibi yanıtlıyor mu?',
+    answer:
+      'Evet. Danışanlarınız "Yarın öğleden sonra uygun musunuz?" gibi doğal cümlelerle veya sesli mesajla yazdığında çalışma saatlerinize, hizmet sürenize ve seans arası molalarınıza göre yalnızca gerçek boş saatleri sunar; çakışma olmadan randevuyu kesinleştirir.',
   },
   {
     id: 'privacy-health',
-    question: 'Danışanların sağlık bilgileri veya seans notları işlenir mi?',
+    question: 'Danışanların sağlık bilgileri veya özel seans notları güvende mi?',
     answer:
-      'Hayır. Session Helper yalnızca randevu tarihi, saat ve hizmet türü odaklı çalışır. Danışan tıbbi detay veya hassas bilgi yazarsa sistem bunu kaydetmeden kibarca ön görüşme sınırını hatırlatır; harici takviminize de danışan adı yerine yalnızca hizmet adı işlenir.',
+      'Kesinlikle. Session Helper yalnızca randevu planlaması için çalışır; danışan tanı, ilaç veya sağlık detayı paylaşırsa bunu kaydetmeden kibarca ön görüşme sınırını hatırlatır. Harici takvim davetlerinde danışan adı yerine yalnızca hizmet adı yer alır ve danışan dilerse tek mesajla tüm kaydını sildirebilir.',
+  },
+  {
+    id: 'no-show-reduction',
+    question: 'Randevuya gelmeyen (no-show) danışan sayısını azaltmaya yardımcı oluyor mu?',
+    answer:
+      'Evet. Onaylanan her randevu için takvim daveti ve görüşme bağlantısı anında paylaşılır; ayrıca randevudan 24 saat önce otomatik hazırlanan hatırlatma mesajlarıyla unutulan seansları ve son dakika boşluklarını belirgin biçimde azaltır.',
   },
   {
     id: 'human-takeover',
     question: 'Asistan yanıt verirken istediğim an sohbeti devralabilir miyim?',
     answer:
-      'Evet. Randevular panelinden tek bir anahtarla sohbeti kendinize alabilirsiniz. Devraldığınız anda otomatik yanıtlar durur; görüşmeniz bittiğinde isterseniz tekrar asistana bırakabilirsiniz.',
+      'Evet. Özel bir soruda Randevular panelinden tek bir anahtarla asistanı duraklatıp sohbete doğrudan kendi adınızla katılabilirsiniz. Görüşmeniz bittiğinde kontrolü yeniden asistana devretmeniz tek tık sürer.',
   },
   {
-    id: 'calendar-sync',
-    question: 'Google Takvim veya Apple Takvim ile birlikte kullanabilir miyim?',
+    id: 'quick-setup',
+    question: 'Kurulum için teknik bilgi veya uzun bir eğitim gerekiyor mu?',
     answer:
-      'Evet. Onaylanan her randevu için standart .ics takvim daveti ve ücretsiz Google Takvim bağlantısı otomatik hazırlanır. Ek ücretli entegrasyon gerekmeden tüm takvimlerle doğrudan çalışır.',
-  },
-  {
-    id: 'commitment',
-    question: 'Dış ücretli API veya sunucu kurulumu gerekiyor mu?',
-    answer:
-      'Hayır. Uygulama tarayıcı içi Web Worker mimarisi ve yerel AES-256-GCM şifreleme ile tamamen ücretsiz olarak çalışır; herhangi bir API anahtarı veya harici veritabanı ücreti gerektirmez.',
+      'Hayır. Kliniğinizin adını, hizmetlerinizi ve çalışma saatlerinizi girmeniz ortalama 3 dakika sürer. Google Takvim ve Apple Takvim ile ek bir uğraş olmadan uyumlu çalışır; hiçbir taahhüt olmadan hemen ücretsiz deneyebilirsiniz.',
   },
 ] as const;
 
@@ -254,8 +260,8 @@ export function ValueCalculatorSection({ onOpenAuth }: CommercialAuthProps) {
 
           <div className="flex flex-wrap items-center justify-between gap-4">
             <p className="text-xs text-slate-300 max-w-[34ch] leading-relaxed">
-              Kendi kliniğinizde gerçek akışı test etmek için kredi kartı veya harici API
-              gerekmez.
+              Kendi kliniğinizde gerçek randevu akışını denemek için kredi kartı veya
+              teknik kurulum gerekmez.
             </p>
             <button
               type="button"
@@ -471,13 +477,13 @@ export function PricingSection({ onOpenAuth }: CommercialAuthProps) {
         </div>
 
         <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs text-slate-500 dark:text-slate-400 pt-1">
-          <span>Ücretsiz yerel demo</span>
+          <span>Anında canlı demo</span>
           <span aria-hidden="true">·</span>
           <span>Kredi kartı gerekmez</span>
           <span aria-hidden="true">·</span>
           <span>Kurulum 3 dakika</span>
           <span aria-hidden="true">·</span>
-          <span>Sıfır dış ücretli API</span>
+          <span>Taahhütsüz iptal</span>
         </div>
       </div>
     </section>

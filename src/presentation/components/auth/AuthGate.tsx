@@ -26,21 +26,21 @@ interface AuthGateProps {
 const EDITORIAL_PILLARS = [
   {
     index: '01',
-    title: '7/24 Akıllı Karşılama (Ücretsiz & Yerel)',
+    title: '7/24 Akıllı Karşılama',
     detail:
-      'Harici ücretli API gerekmeden yazılı ve sesli mesajlardan çalışma saatlerinize göre anında saat önerisi.',
+      'Yazılı ve sesli mesajlardan çalışma saatlerinize göre anında en uygun saat önerisi.',
   },
   {
     index: '02',
-    title: 'İsimsiz Takvim ve AES-256-GCM Gizlilik',
+    title: 'İsimsiz Takvim ve KVKK Gizliliği',
     detail:
-      'Danışan adları tarayıcınızda şifrelenir; harici takvim davetlerinde yalnızca hizmet adı görünür.',
+      'Danışan bilgileriniz şifreli alanda korunur; harici takvim davetlerinde yalnızca hizmet adı görünür.',
   },
   {
     index: '03',
-    title: 'Anında Kalıcı Silme (KVKK Madde 7)',
+    title: 'Anında Kalıcı Silme',
     detail:
-      'Danışan talebiyle sohbet, randevu ve SMS kayıtları tek tıkla tamamen temizlenir.',
+      'Danışan talebiyle sohbet, randevu ve hatırlatma kayıtları tek tıkla tamamen temizlenir.',
   },
 ] as const;
 
@@ -139,8 +139,8 @@ export function AuthGate({
               <span className="text-[#10B981]">sakin çalışma alanında.</span>
             </h1>
             <p className="text-sm text-slate-300 leading-relaxed">
-              Kliniğinizi birkaç dakikada ekleyin, WhatsApp randevu akışını test
-              edin ve tüm kayıtlarınızı ücretsiz yerel çalışma alanınızda yönetin.
+              Kliniğinizi birkaç dakikada ekleyin, WhatsApp randevu akışını canlı
+              deneyin ve tüm danışan takviminizi tek panelden yönetin.
             </p>
           </div>
 
@@ -164,7 +164,7 @@ export function AuthGate({
         <div className="relative z-10 text-xs text-slate-400 flex items-center gap-2">
           <span>Session Helper</span>
           <span aria-hidden="true">·</span>
-          <span>%100 Ücretsiz & Sıfır Dış API</span>
+          <span>KVKK Uyumlu Klinik Asistanı</span>
         </div>
       </aside>
 
@@ -210,11 +210,7 @@ export function AuthGate({
 
             <div className="flex items-center gap-3 text-[11px] text-slate-400 dark:text-slate-500">
               <span className="flex-1 h-px bg-slate-200 dark:bg-slate-800" />
-              <span>
-                {isCloudDb
-                  ? 'veya bulut hesabınız ile (Neon DB)'
-                  : 'veya kişisel hesabınız ile'}
-              </span>
+              <span>veya e-posta hesabınız ile</span>
               <span className="flex-1 h-px bg-slate-200 dark:bg-slate-800" />
             </div>
 
@@ -265,16 +261,14 @@ export function AuthGate({
                 <h2 className="text-lg sm:text-xl font-bold tracking-tight text-[#0F172A] dark:text-slate-50 font-display">
                   {mode === 'login'
                     ? 'Çalışma alanınıza giriş yapın'
-                    : isCloudDb
-                      ? 'Ücretsiz bulut hesabınızı oluşturun'
-                      : 'Ücretsiz hesabınızı oluşturun'}
+                    : 'Ücretsiz klinik hesabınızı oluşturun'}
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                   {mode === 'login'
                     ? 'Klinik ayarlarınıza ve randevu takviminize kaldığınız yerden devam edin.'
                     : isCloudDb
-                      ? 'Ücretsiz Neon PostgreSQL bulut veritabanında şifreli saklanır; tüm cihazlarınızda senkronize olur.'
-                      : 'Verileriniz tarayıcınızda şifreli saklanır; Vercel üzerinde Neon DB bağlandığında otomatik buluta geçer.'}
+                      ? 'Klinik ayarlarınız ve randevularınız güvenle saklanır; tüm cihazlarınızdan erişebilirsiniz.'
+                      : 'Kredi kartı gerekmeden hemen başlayın; kliniğinizi birkaç dakikada kurun.'}
                 </p>
                 {mode === 'register' && selectedPlan && (
                   <div
@@ -422,9 +416,7 @@ export function AuthGate({
                   ? 'İşleniyor...'
                   : mode === 'login'
                     ? 'E-posta ile Giriş Yap'
-                    : isCloudDb
-                      ? 'Ücretsiz Bulut Hesabı Oluştur'
-                      : 'Ücretsiz Hesap Oluştur'}
+                    : 'Ücretsiz Hesap Oluştur'}
               </button>
             </form>
 
@@ -434,9 +426,8 @@ export function AuthGate({
                 aria-hidden="true"
               />
               <span>
-                {isCloudDb
-                  ? 'Oturumunuz HttpOnly imzalı çerezle korunur; danışan adları Neon PostgreSQL veritabanına AES-256-GCM şifreli olarak yazılır.'
-                  : 'Verileriniz AES-256-GCM şifreleme ile korunur; Vercel üzerinde Neon PostgreSQL bağlandığında tüm cihazlarınızda senkronize olur.'}
+                Hesabınız ve danışan kayıtlarınız KVKK uyumlu şifreli alanda korunur;
+                izniniz olmadan üçüncü taraflarla paylaşılmaz.
               </span>
             </div>
           </div>

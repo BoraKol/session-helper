@@ -143,16 +143,16 @@ export function CalendarSyncSettingsPanel({
           <div className="space-y-0.5">
             <div className="flex items-center gap-2.5 flex-wrap">
               <h2 className="text-base font-bold tracking-tight text-[#0F172A] dark:text-slate-50 font-display">
-                Sıfır-PII Takvim Entegrasyonu
+                İsimsiz Takvim Entegrasyonu
               </h2>
               <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
-                Ücretsiz · API Anahtarı Gerekmez
+                Google, Apple ve Outlook Uyumlu
               </span>
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed max-w-2xl">
-              Google Takvim, Apple Takvim ve Outlook ile uyumlu standart RFC 5545{' '}
-              <code>.ics</code> davetleri ve doğrudan Google Takvim bağlantıları
-              üretin. Harici takvime danışan adı veya telefon gönderilmez.
+              Google Takvim, Apple Takvim ve Outlook ile uyumlu takvim davetleri
+              hazırlayın. Harici takviminize danışan adı veya telefon numarası
+              aktarılmaz.
             </p>
           </div>
         </div>
@@ -213,7 +213,7 @@ export function CalendarSyncSettingsPanel({
                 htmlFor="calendar-reminder-select"
                 className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
               >
-                Etkinlik Hatırlatıcısı (VALARM)
+                Seans Öncesi Hatırlatma
               </label>
               <select
                 id="calendar-reminder-select"
@@ -282,7 +282,7 @@ export function CalendarSyncSettingsPanel({
                 Takvim Aktarım Özeti
               </div>
               <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                RFC 5545 .ics + Google URL Şablonu
+                Google, Apple ve Outlook hazır davetleri
               </div>
             </div>
             <CalendarCheck2
@@ -343,7 +343,7 @@ export function CalendarSyncSettingsPanel({
               className="flex-1 h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
-              Toplu .ics İndir ({confirmedBookings.length})
+              Takvime Aktar ({confirmedBookings.length})
             </button>
           </div>
         </div>
@@ -368,10 +368,10 @@ export function CalendarSyncSettingsPanel({
                   id="cal-batch-title"
                   className="text-base font-bold text-[#0F172A] dark:text-slate-50 font-display"
                 >
-                  Toplu İsimsiz Takvim Dosyası (.ics)
+                  Toplu Takvim Aktarımı
                 </h3>
                 <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                  {confirmedBookings.length} onaylı randevu tek bir .ics dosyasında
+                  {confirmedBookings.length} onaylı randevu tek bir takvim dosyasında
                   toplanacaktır. Google, Apple veya Outlook Takvim’e tek tıkla içe
                   aktarabilirsiniz.
                 </p>
