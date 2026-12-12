@@ -10,8 +10,6 @@
 ![Vite 8](https://img.shields.io/badge/Vite-8.4-646CFF?style=flat-square&logo=vite&logoColor=white)
 ![Tailwind CSS 4](https://img.shields.io/badge/Tailwind_CSS-4.3-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Neon-00E599?style=flat-square&logo=postgresql&logoColor=0F172A)
-![Gemini AI](https://img.shields.io/badge/Gemini_AI-Adaptif_%E2%89%A5_3.5--Flash-8B5CF6?style=flat-square&logo=googlegemini&logoColor=white)
-![Tests](https://img.shields.io/badge/Testler-36%2F36_Ge%C3%A7ti-10B981?style=flat-square)
 
 Psikolojik danışmanlık, diyetisyenlik, fizyoterapi ve bireysel hizmet klinikleri için geliştirilmiş randevu asistanı ve takvim yönetim platformu. Danışanların 7/24 müsait saatleri görüntüleyip randevu oluşturmasını, uzmanların ise çalışma düzenini, hatırlatma akışlarını ve gizlilik standartlarını tek panelden yönetmesini sağlar.
 
