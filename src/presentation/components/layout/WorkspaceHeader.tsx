@@ -1,5 +1,16 @@
 import { memo } from 'react';
-import { LogOut, Plus, RotateCcw, Sparkles } from 'lucide-react';
+import {
+  BadgeCheck,
+  Bell,
+  CalendarCheck2,
+  FileText,
+  LogOut,
+  MessageSquare,
+  Plus,
+  QrCode,
+  RotateCcw,
+  Sparkles,
+} from 'lucide-react';
 import type { SectorKey, StoredClinicProfile, UserAccount } from '@/domain/entities';
 import { presetClinicId, SECTOR_SHORT_LABELS } from '@/domain/services';
 import type { WorkspaceTab } from '@/presentation/context/WorkspaceContext';
@@ -14,12 +25,16 @@ const HEADER_SECTORS: readonly SectorKey[] = [
   'custom',
 ];
 
-const VIEW_TABS: ReadonlyArray<{ id: WorkspaceTab; label: string }> = [
-  { id: 'simulator', label: 'Randevu Akışı' },
-  { id: 'practitioner', label: 'Randevular' },
-  { id: 'sms', label: 'SMS Kuyruğu' },
-  { id: 'templates', label: 'Şablonlar' },
-  { id: 'wizard', label: 'Kurulum & QR' },
+const VIEW_TABS: ReadonlyArray<{
+  id: WorkspaceTab;
+  label: string;
+  icon: typeof MessageSquare;
+}> = [
+  { id: 'simulator', label: 'Randevu Akışı', icon: MessageSquare },
+  { id: 'practitioner', label: 'Randevular', icon: CalendarCheck2 },
+  { id: 'sms', label: 'SMS Kuyruğu', icon: Bell },
+  { id: 'templates', label: 'Şablonlar', icon: FileText },
+  { id: 'wizard', label: 'Kurulum & QR', icon: QrCode },
 ];
 
 interface WorkspaceHeaderProps {
@@ -207,6 +222,7 @@ export const WorkspaceHeader = memo(function WorkspaceHeader({
               {VIEW_TABS.map((tab) => {
                 const selected = activeTab === tab.id;
                 const badge = getTabBadge(tab.id);
+                const TabIcon = tab.icon;
                 return (
                   <button
                     key={tab.id}
@@ -215,12 +231,21 @@ export const WorkspaceHeader = memo(function WorkspaceHeader({
                     aria-selected={selected}
                     onClick={() => onSelectTab(tab.id)}
                     className={cn(
-                      'px-2.5 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer',
+                      'px-2.5 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-all active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer',
                       selected
                         ? 'bg-[#0F172A] dark:bg-emerald-500 text-white dark:text-slate-950 shadow-xs'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-white/60 dark:hover:bg-slate-800/60'
                     )}
                   >
+                    <TabIcon
+                      className={cn(
+                        'w-3.5 h-3.5 shrink-0',
+                        selected
+                          ? 'text-emerald-400 dark:text-slate-950'
+                          : 'text-slate-400 dark:text-slate-500'
+                      )}
+                      aria-hidden="true"
+                    />
                     <span>{tab.label}</span>
                     {badge && (
                       <span
@@ -275,6 +300,17 @@ export const WorkspaceHeader = memo(function WorkspaceHeader({
               >
                 {userInitial}
               </span>
+              <span className="hidden xl:inline-flex items-center gap-1 text-[11.5px] font-medium text-slate-700 dark:text-slate-200 max-w-[96px] truncate pr-0.5">
+                <span className="truncate">
+                  {user.displayName.split(' ')[0] || user.displayName}
+                </span>
+                {!user.isDemo && user.emailVerified && (
+                  <BadgeCheck
+                    className="w-3.5 h-3.5 text-emerald-500 shrink-0"
+                    aria-label="Doğrulanmış hesap"
+                  />
+                )}
+              </span>
               <button
                 type="button"
                 aria-label="Çıkış yap"
@@ -299,6 +335,7 @@ export const WorkspaceHeader = memo(function WorkspaceHeader({
           {VIEW_TABS.map((tab) => {
             const selected = activeTab === tab.id;
             const badge = getTabBadge(tab.id);
+            const TabIcon = tab.icon;
             return (
               <button
                 key={tab.id}
@@ -313,6 +350,15 @@ export const WorkspaceHeader = memo(function WorkspaceHeader({
                     : 'text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800/80 hover:text-slate-900 dark:hover:text-slate-50'
                 )}
               >
+                <TabIcon
+                  className={cn(
+                    'w-3.5 h-3.5 shrink-0',
+                    selected
+                      ? 'text-emerald-400 dark:text-slate-950'
+                      : 'text-slate-400 dark:text-slate-400'
+                  )}
+                  aria-hidden="true"
+                />
                 <span>{tab.label}</span>
                 {badge && (
                   <span

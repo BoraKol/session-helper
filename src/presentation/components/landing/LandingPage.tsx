@@ -327,7 +327,12 @@ export function LandingPage({ onOpenAuth, onEnterDemo }: LandingPageProps) {
           <div className="max-w-[1200px] mx-auto px-4 sm:px-8 py-8 lg:py-11">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
               <div className="lg:col-span-5 flex flex-col justify-center space-y-6">
-                <h1 className="font-display font-extrabold tracking-[-0.03em] text-[#0F172A] dark:text-slate-50 leading-[1.04] text-[2.1rem] sm:text-[2.9rem] xl:text-[3.25rem] text-balance">
+                <div className="inline-flex items-center gap-2 self-start px-3 py-1 rounded-full bg-emerald-50/90 dark:bg-emerald-500/15 border border-emerald-200/80 dark:border-emerald-500/30 text-[11.5px] font-semibold text-emerald-800 dark:text-emerald-300">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                  7/24 Danışan Asistan Linki &amp; Masa QR Kartı
+                </div>
+
+                <h1 className="font-display font-extrabold tracking-[-0.03em] text-[#0F172A] dark:text-slate-50 leading-[1.05] text-[2.1rem] sm:text-[2.85rem] xl:text-[3.2rem] text-balance">
                   Seanstayken gelen her mesaj,{' '}
                   <span className="text-emerald-600 dark:text-emerald-400">
                     onaylı randevuya

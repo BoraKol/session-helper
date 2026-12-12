@@ -4,6 +4,8 @@ import {
   Calendar,
   CalendarCheck2,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Copy,
   Download,
@@ -87,7 +89,15 @@ export default function PublicBookingPage({ publicCode }: PublicBookingPageProps
   const [chatInput, setChatInput] = useState('');
   const [chatBusy, setChatBusy] = useState(false);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const dateScrollerRef = useRef<HTMLDivElement | null>(null);
   const msgSeqRef = useRef(0);
+
+  function scrollDates(direction: -1 | 1) {
+    dateScrollerRef.current?.scrollBy({
+      left: direction * 220,
+      behavior: 'smooth',
+    });
+  }
 
   function nextMsgId(prefix: string): string {
     msgSeqRef.current += 1;
@@ -562,7 +572,7 @@ export default function PublicBookingPage({ publicCode }: PublicBookingPageProps
                 WhatsApp
               </a>
             )}
-            <ThemeToggle />
+            <ThemeToggle variant="compact" />
           </div>
         </div>
       </header>
@@ -772,7 +782,7 @@ export default function PublicBookingPage({ publicCode }: PublicBookingPageProps
             {/* LEFT: 24/7 Live Information & Appointment Assistant Chat */}
             <section
               className={cn(
-                'lg:col-span-5 bg-white dark:bg-[#0F172A] border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-xl shadow-slate-900/[0.04] dark:shadow-black/40 overflow-hidden flex flex-col h-[560px] lg:h-[660px]',
+                'lg:col-span-5 lg:sticky lg:top-[76px] bg-white dark:bg-[#0F172A] border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-xl shadow-slate-900/[0.04] dark:shadow-black/40 overflow-hidden flex flex-col h-[560px] lg:h-[calc(100vh-110px)] lg:max-h-[680px]',
                 mobilePanel === 'chat' ? 'flex' : 'hidden lg:flex'
               )}
             >
@@ -793,7 +803,7 @@ export default function PublicBookingPage({ publicCode }: PublicBookingPageProps
                 </div>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-3.5 space-y-3 bg-slate-50/70 dark:bg-slate-950/60">
+              <div className="flex-1 overflow-y-auto slim-scroll p-3.5 space-y-3 bg-slate-50/70 dark:bg-slate-950/60">
                 {messages.map((msg) => (
                   <div
                     key={msg.id}
@@ -978,37 +988,60 @@ export default function PublicBookingPage({ publicCode }: PublicBookingPageProps
                   />
                 ) : (
                   <>
-                    <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                      {availableDays.map((d) => {
-                        const isSelected = d.date === activeDay?.date;
-                        return (
-                          <button
-                            key={d.date}
-                            type="button"
-                            onClick={() => handleSelectDay(d.date)}
-                            className={cn(
-                              'px-3 py-2 rounded-xl border text-left shrink-0 transition-colors cursor-pointer',
-                              isSelected
-                                ? 'bg-[#0F172A] dark:bg-emerald-500 text-white dark:text-slate-950 border-[#0F172A] dark:border-emerald-500'
-                                : 'bg-slate-50 dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:border-slate-300'
-                            )}
-                          >
-                            <p className="text-xs font-semibold whitespace-nowrap">
-                              {d.dateLabel}
-                            </p>
-                            <p
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        aria-label="Önceki günler"
+                        onClick={() => scrollDates(-1)}
+                        className="hidden sm:inline-flex w-7 h-11 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-300 items-center justify-center shrink-0 transition-colors cursor-pointer"
+                      >
+                        <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+                      </button>
+
+                      <div
+                        ref={dateScrollerRef}
+                        className="flex-1 flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5 scroll-smooth"
+                      >
+                        {availableDays.map((d) => {
+                          const isSelected = d.date === activeDay?.date;
+                          return (
+                            <button
+                              key={d.date}
+                              type="button"
+                              onClick={() => handleSelectDay(d.date)}
                               className={cn(
-                                'text-[10px] mt-0.5',
+                                'px-3.5 py-2 rounded-xl border text-left shrink-0 transition-all active:scale-[0.98] cursor-pointer',
                                 isSelected
-                                  ? 'text-emerald-200 dark:text-slate-900'
-                                  : 'text-slate-400'
+                                  ? 'bg-[#0F172A] dark:bg-emerald-500 text-white dark:text-slate-950 border-[#0F172A] dark:border-emerald-500 shadow-xs'
+                                  : 'bg-slate-50 dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-700'
                               )}
                             >
-                              {d.times.length} uygun saat
-                            </p>
-                          </button>
-                        );
-                      })}
+                              <p className="text-xs font-semibold whitespace-nowrap">
+                                {d.dateLabel}
+                              </p>
+                              <p
+                                className={cn(
+                                  'text-[10px] mt-0.5 tabular-nums',
+                                  isSelected
+                                    ? 'text-emerald-200 dark:text-slate-900'
+                                    : 'text-slate-400'
+                                )}
+                              >
+                                {d.times.length} uygun saat
+                              </p>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <button
+                        type="button"
+                        aria-label="Sonraki günler"
+                        onClick={() => scrollDates(1)}
+                        className="hidden sm:inline-flex w-7 h-11 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-300 items-center justify-center shrink-0 transition-colors cursor-pointer"
+                      >
+                        <ChevronRight className="w-4 h-4" aria-hidden="true" />
+                      </button>
                     </div>
 
                     {activeDay && (
@@ -1150,10 +1183,31 @@ export default function PublicBookingPage({ publicCode }: PublicBookingPageProps
 
               {bookingError && <AlertBanner message={bookingError} tone="error" />}
 
+              {activeService && activeDay && selectedTime && (
+                <div className="rounded-xl bg-emerald-50/70 dark:bg-emerald-500/10 border border-emerald-200/80 dark:border-emerald-500/25 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <CalendarCheck2
+                      className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span className="font-semibold text-emerald-950 dark:text-emerald-100 truncate">
+                      {activeService.name}
+                    </span>
+                    <span className="text-emerald-700/80 dark:text-emerald-300/80 text-[11px] whitespace-nowrap">
+                      ({activeService.mode === 'Her İkisi' ? selectedMode : activeService.mode})
+                    </span>
+                  </div>
+                  <span className="font-semibold text-emerald-800 dark:text-emerald-300 tabular-nums whitespace-nowrap">
+                    {activeDay.dateLabel} ·{' '}
+                    {formatSlotRange(selectedTime, activeService.durationMinutes)}
+                  </span>
+                </div>
+              )}
+
               <button
                 type="submit"
                 disabled={bookingBusy || availableDays.length === 0 || !selectedTime}
-                className="w-full h-11 rounded-xl bg-[#10B981] hover:bg-emerald-600 dark:hover:bg-emerald-400 text-white dark:text-slate-950 text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50 shadow-sm"
+                className="w-full h-11 rounded-xl bg-[#10B981] hover:bg-emerald-600 dark:hover:bg-emerald-400 active:scale-[0.99] text-white dark:text-slate-950 text-xs font-bold inline-flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50 shadow-sm shadow-emerald-600/20"
               >
                 <CalendarCheck2 className="w-4 h-4" aria-hidden="true" />
                 {bookingBusy
