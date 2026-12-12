@@ -68,7 +68,21 @@ export function AuthGate({
   const [busy, setBusy] = useState(false);
   const [forgotCooldown, setForgotCooldown] = useState(0);
   const [errorText, setErrorText] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
   const [infoText, setInfoText] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialResetToken) {
+      setMode('reset');
+      setErrorText(null);
+      setErrorCode(null);
+      setInfoText(null);
+    } else {
+      setMode((prev) =>
+        prev === 'forgot' || prev === 'reset' ? prev : initialMode
+      );
+    }
+  }, [initialMode, initialResetToken]);
 
   useEffect(() => {
     if (forgotCooldown <= 0) return;
@@ -102,19 +116,65 @@ export function AuthGate({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setErrorText(null);
+    setErrorCode(null);
     setInfoText(null);
+    const trimmedEmail = email.trim().toLowerCase();
+    const trimmedName = fullName.trim();
+    const isValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail);
+
+    if (mode === 'forgot') {
+      if (!isValidEmail) {
+        setErrorText('Lütfen geçerli bir e-posta adresi girin.');
+        return;
+      }
+    } else if (mode === 'reset') {
+      if (!initialResetToken || initialResetToken.trim().length < 20) {
+        setErrorText(
+          'Şifre sıfırlama bağlantısı geçersiz veya süresi dolmuş. Yeni bağlantı isteyebilirsiniz.'
+        );
+        setErrorCode('INVALID_TOKEN');
+        return;
+      }
+      if (password.length < 6) {
+        setErrorText('Yeni şifreniz en az 6 karakter olmalıdır.');
+        return;
+      }
+      if (password !== confirmPassword) {
+        setErrorText('Girdiğiniz şifreler eşleşmiyor. Lütfen kontrol edin.');
+        return;
+      }
+    } else if (mode === 'register') {
+      if (trimmedName.length < 2) {
+        setErrorText('Lütfen adınızı ve soyadınızı girin.');
+        return;
+      }
+      if (!isValidEmail) {
+        setErrorText('Lütfen geçerli bir e-posta adresi girin.');
+        return;
+      }
+      if (password.length < 6) {
+        setErrorText('Şifreniz en az 6 karakter olmalıdır.');
+        return;
+      }
+    } else {
+      if (!isValidEmail) {
+        setErrorText('Lütfen geçerli bir e-posta adresi girin.');
+        return;
+      }
+      if (!password) {
+        setErrorText('Lütfen şifrenizi girin.');
+        return;
+      }
+    }
+
     setBusy(true);
     try {
       if (mode === 'forgot') {
-        if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-          setErrorText('Lütfen geçerli bir e-posta adresi girin.');
-          return;
-        }
         const res = await appContainer.backendStatus.requestJson<{
           message?: string;
         }>('/api/auth/password-reset', {
           method: 'POST',
-          body: JSON.stringify({ action: 'request', email: email.trim() }),
+          body: JSON.stringify({ action: 'request', email: trimmedEmail }),
         });
         const msg =
           res.message ||
@@ -123,14 +183,6 @@ export function AuthGate({
         setForgotCooldown(30);
         onNotify?.(msg, 'success');
       } else if (mode === 'reset') {
-        if (password.length < 6) {
-          setErrorText('Yeni şifreniz en az 6 karakter olmalıdır.');
-          return;
-        }
-        if (password !== confirmPassword) {
-          setErrorText('Girdiğiniz şifreler eşleşmiyor. Lütfen kontrol edin.');
-          return;
-        }
         const res = await appContainer.backendStatus.requestJson<{
           message?: string;
         }>('/api/auth/password-reset', {
@@ -144,6 +196,7 @@ export function AuthGate({
         const msg =
           res.message ||
           'Şifreniz güncellendi. Yeni şifrenizle giriş yapabilirsiniz.';
+        await appContainer.authRepository.logout().catch(() => {});
         setPassword('');
         setConfirmPassword('');
         setMode('login');
@@ -152,14 +205,29 @@ export function AuthGate({
         onResetComplete?.();
       } else if (mode === 'register') {
         await appContainer.authRepository.register({
-          email,
+          email: trimmedEmail,
           password,
-          displayName: fullName,
+          displayName: trimmedName,
         });
+        onNotify?.(
+          isCloudDb
+            ? 'Hesabınız oluşturuldu! Hoş geldiniz.'
+            : 'Yerel çalışma alanınız oluşturuldu! Hoş geldiniz.',
+          'success'
+        );
       } else {
-        await appContainer.authRepository.login({ email, password });
+        await appContainer.authRepository.login({
+          email: trimmedEmail,
+          password,
+        });
+        onNotify?.('Giriş yapıldı. Hoş geldiniz!', 'success');
       }
     } catch (err) {
+      const code =
+        err && typeof err === 'object' && 'code' in err && typeof err.code === 'string'
+          ? err.code
+          : null;
+      setErrorCode(code);
       setErrorText(
         err instanceof Error ? err.message : 'İşlem tamamlanamadı.'
       );
@@ -552,7 +620,42 @@ export function AuthGate({
                 </div>
               )}
 
-              {errorText && <AlertBanner message={errorText} tone="error" />}
+              {errorText && (
+                <div className="space-y-1.5">
+                  <AlertBanner message={errorText} tone="error" />
+                  {mode === 'register' &&
+                    (errorCode === 'EMAIL_EXISTS' ||
+                      errorText.toLocaleLowerCase('tr-TR').includes('zaten var')) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMode('login');
+                          setErrorText(null);
+                          setErrorCode(null);
+                        }}
+                        className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+                      >
+                        Bu e-posta ile giriş yap →
+                      </button>
+                    )}
+                  {mode === 'reset' && errorCode === 'INVALID_TOKEN' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMode('forgot');
+                        setPassword('');
+                        setConfirmPassword('');
+                        setErrorText(null);
+                        setErrorCode(null);
+                        onResetComplete?.();
+                      }}
+                      className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+                    >
+                      Yeni sıfırlama bağlantısı iste →
+                    </button>
+                  )}
+                </div>
+              )}
               {infoText && <AlertBanner message={infoText} tone="info" />}
 
               <button

@@ -10,6 +10,7 @@ import {
   logServerError,
   PayloadTooLargeError,
   readJsonBody,
+  resolvePublicOrigin,
 } from '../../server/http.js';
 import { extractClientIp, MemoryRateLimiter } from '../../server/rate-limit.js';
 import {
@@ -24,14 +25,6 @@ interface VerifyEmailBody {
 }
 
 const verifyRateLimiter = new MemoryRateLimiter(6, 5 * 60_000);
-
-function getPublicOrigin(request: Request): string {
-  const url = new URL(request.url);
-  const proto =
-    request.headers.get('x-forwarded-proto') || url.protocol.replace(':', '');
-  const host = request.headers.get('x-forwarded-host') || url.host;
-  return `${proto}://${host}`;
-}
 
 export async function POST(request: Request): Promise<Response> {
   if (!isAllowedOrigin(request)) {
@@ -82,7 +75,7 @@ export async function POST(request: Request): Promise<Response> {
         purpose: 'email_verify',
         ttlMinutes: 24 * 60,
       });
-      const verifyUrl = `${getPublicOrigin(request)}/?verifyToken=${encodeURIComponent(rawToken)}`;
+      const verifyUrl = `${resolvePublicOrigin(request)}/?verifyToken=${encodeURIComponent(rawToken)}`;
       await sendEmailVerificationEmail({
         to: user.email,
         displayName: user.displayName,
@@ -137,6 +130,17 @@ export async function POST(request: Request): Promise<Response> {
       return errorResponse(err.message, 503, 'DB_NOT_CONFIGURED');
     }
     logServerError('auth/verify-email', err);
+    if (
+      err instanceof Error &&
+      /HTTP 403/i.test(err.message) &&
+      /resend/i.test(err.message)
+    ) {
+      return errorResponse(
+        'E-posta gönderim servisi şu an test modunda olduğu için yalnızca doğrulanmış yönetici e-postasına gönderim yapabiliyor. Tüm kullanıcılara gönderim için alan adı doğrulaması gerekir.',
+        503,
+        'EMAIL_SANDBOX_RESTRICTED'
+      );
+    }
     return errorResponse('E-posta doğrulama sırasında bir hata oluştu.', 500);
   }
 }

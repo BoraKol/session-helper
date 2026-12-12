@@ -47,6 +47,8 @@ export class HybridAuthRepository implements IAuthRepository {
   public async getCurrentUser(): Promise<UserAccount | null> {
     const localExisting = await this.local.getCurrentUser();
     if (localExisting?.isDemo) {
+      // Keep backend capability probe warm in background so Demo -> Register/Reset knows cloud mode
+      void this.backend.resolveMode();
       this.currentUser = localExisting;
       return localExisting;
     }
@@ -129,7 +131,11 @@ export class HybridAuthRepository implements IAuthRepository {
 
   public async logout(): Promise<void> {
     await this.local.logout();
-    if (this.backend.mode === 'neon-postgres') {
+    const mode =
+      this.backend.mode === 'neon-postgres'
+        ? 'neon-postgres'
+        : await this.backend.resolveMode().catch(() => 'local-browser' as const);
+    if (mode === 'neon-postgres') {
       try {
         await this.backend.requestJson('/api/auth/logout', { method: 'POST' });
       } catch {

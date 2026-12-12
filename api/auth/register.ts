@@ -12,7 +12,9 @@ import {
   logServerError,
   PayloadTooLargeError,
   readJsonBody,
+  resolvePublicOrigin,
 } from '../../server/http.js';
+import { extractClientIp, MemoryRateLimiter } from '../../server/rate-limit.js';
 import {
   DuplicateEmailError,
   issueAuthToken,
@@ -26,10 +28,21 @@ interface RegisterBody {
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const registerRateLimiter = new MemoryRateLimiter(8, 10 * 60_000);
 
 export async function POST(request: Request): Promise<Response> {
   if (!isAllowedOrigin(request)) {
     return errorResponse('Geçersiz istek kaynağı.', 403);
+  }
+
+  const ip = extractClientIp(request);
+  const limit = registerRateLimiter.check(ip);
+  if (!limit.allowed) {
+    return errorResponse(
+      `Çok fazla kayıt denemesi yapıldı. Lütfen ${limit.retryAfterSec} saniye sonra tekrar deneyin.`,
+      429,
+      'RATE_LIMITED'
+    );
   }
 
   try {
@@ -63,12 +76,7 @@ export async function POST(request: Request): Promise<Response> {
           purpose: 'email_verify',
           ttlMinutes: 24 * 60,
         });
-        const reqUrl = new URL(request.url);
-        const proto =
-          request.headers.get('x-forwarded-proto') ||
-          reqUrl.protocol.replace(':', '');
-        const host = request.headers.get('x-forwarded-host') || reqUrl.host;
-        const verifyUrl = `${proto}://${host}/?verifyToken=${encodeURIComponent(verifyToken)}`;
+        const verifyUrl = `${resolvePublicOrigin(request)}/?verifyToken=${encodeURIComponent(verifyToken)}`;
         const sent = await sendEmailVerificationEmail({
           to: user.email,
           displayName: user.displayName,

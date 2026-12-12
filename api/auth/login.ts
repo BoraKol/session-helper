@@ -12,6 +12,7 @@ import {
   PayloadTooLargeError,
   readJsonBody,
 } from '../../server/http.js';
+import { extractClientIp, MemoryRateLimiter } from '../../server/rate-limit.js';
 import { authenticateUserAccount } from '../../server/repositories.js';
 
 interface LoginBody {
@@ -19,9 +20,22 @@ interface LoginBody {
   password?: unknown;
 }
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const loginRateLimiter = new MemoryRateLimiter(12, 5 * 60_000);
+
 export async function POST(request: Request): Promise<Response> {
   if (!isAllowedOrigin(request)) {
     return errorResponse('Geçersiz istek kaynağı.', 403);
+  }
+
+  const ip = extractClientIp(request);
+  const limit = loginRateLimiter.check(ip);
+  if (!limit.allowed) {
+    return errorResponse(
+      `Çok fazla başarısız giriş denemesi yapıldı. Lütfen ${limit.retryAfterSec} saniye sonra tekrar deneyin.`,
+      429,
+      'RATE_LIMITED'
+    );
   }
 
   try {
@@ -29,8 +43,8 @@ export async function POST(request: Request): Promise<Response> {
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     const password = typeof body.password === 'string' ? body.password : '';
 
-    if (!email || !password) {
-      return errorResponse('E-posta adresi ve şifre gereklidir.', 400);
+    if (!EMAIL_RE.test(email) || email.length > 160 || !password) {
+      return errorResponse('Geçerli bir e-posta adresi ve şifre gereklidir.', 400);
     }
 
     const user = await authenticateUserAccount({ email, password });

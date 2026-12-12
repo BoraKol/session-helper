@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { createHash, createHmac } from 'node:crypto';
 import test from 'node:test';
+import { POST as loginPost } from '../api/auth/login.js';
 import { POST as passwordResetPost } from '../api/auth/password-reset.js';
+import { POST as registerPost } from '../api/auth/register.js';
 import { POST as verifyEmailPost } from '../api/auth/verify-email.js';
 import { GET as remindersCronGet } from '../api/cron/reminders.js';
 import { GET as healthGet } from '../api/health.js';
@@ -36,6 +38,7 @@ import {
   buildSessionCookie,
   isAllowedOrigin,
   parseCookie,
+  resolvePublicOrigin,
   SESSION_COOKIE_NAME,
 } from '../server/http.js';
 import {
@@ -188,6 +191,22 @@ test('server-http: HttpOnly cookie serialization, parsing, and origin CSRF guard
 
   const cleared = buildClearSessionCookie(true);
   assert.ok(cleared.includes('Max-Age=0'));
+
+  const malformedCookieReq = new Request('https://app.example.com/api/auth/me', {
+    headers: { cookie: `${SESSION_COOKIE_NAME}=%E0%A4%A` },
+  });
+  assert.equal(parseCookie(malformedCookieReq, SESSION_COOKIE_NAME), null);
+
+  const multiProxyReq = new Request('http://internal/api/auth/password-reset', {
+    headers: {
+      'x-forwarded-proto': 'https, http',
+      'x-forwarded-host': 'session-helper.vercel.app, proxy.internal',
+    },
+  });
+  assert.equal(
+    resolvePublicOrigin(multiProxyReq),
+    'https://session-helper.vercel.app'
+  );
 });
 
 test('api-routes: health, logout, me, and workspace auth/CSRF guards work with Web Standard Request/Response', async () => {
@@ -317,6 +336,75 @@ test('api-auth-email: password-reset and verify-email guard CSRF, auth, unconfig
   } finally {
     if (prevResend !== undefined) process.env.RESEND_API_KEY = prevResend;
   }
+});
+
+test('api-auth-login-register: enforces CSRF, input validation, and brute-force rate limits', async () => {
+  const crossLogin = await loginPost(
+    new Request('https://app.example.com/api/auth/login', {
+      method: 'POST',
+      headers: { origin: 'https://evil.example.net' },
+      body: JSON.stringify({ email: 'a@b.com', password: 'secret' }),
+    })
+  );
+  assert.equal(crossLogin.status, 403);
+
+  const badEmailLogin = await loginPost(
+    new Request('https://app.example.com/api/auth/login', {
+      method: 'POST',
+      headers: {
+        origin: 'https://app.example.com',
+        'x-forwarded-for': '203.0.113.51',
+      },
+      body: JSON.stringify({ email: 'not-an-email', password: 'secret' }),
+    })
+  );
+  assert.equal(badEmailLogin.status, 400);
+
+  const crossReg = await registerPost(
+    new Request('https://app.example.com/api/auth/register', {
+      method: 'POST',
+      headers: { origin: 'https://evil.example.net' },
+      body: JSON.stringify({
+        email: 'a@b.com',
+        password: 'password123',
+        displayName: 'Dr. Test',
+      }),
+    })
+  );
+  assert.equal(crossReg.status, 403);
+
+  const shortPassReg = await registerPost(
+    new Request('https://app.example.com/api/auth/register', {
+      method: 'POST',
+      headers: {
+        origin: 'https://app.example.com',
+        'x-forwarded-for': '203.0.113.52',
+      },
+      body: JSON.stringify({
+        email: 'valid@klinik.com',
+        password: '123',
+        displayName: 'Dr. Test',
+      }),
+    })
+  );
+  assert.equal(shortPassReg.status, 400);
+
+  // Trigger login rate limiter cleanly on isolated IP (12 allowed, 13th returns 429)
+  let lastStatus = 0;
+  for (let i = 0; i < 13; i++) {
+    const res = await loginPost(
+      new Request('https://app.example.com/api/auth/login', {
+        method: 'POST',
+        headers: {
+          origin: 'https://app.example.com',
+          'x-forwarded-for': '203.0.113.99',
+        },
+        body: JSON.stringify({ email: 'bad', password: '' }),
+      })
+    );
+    lastStatus = res.status;
+  }
+  assert.equal(lastStatus, 429);
 });
 
 test('api-cron-reminders: enforces CRON_SECRET timing-safe auth and skips cleanly when unconfigured', async () => {

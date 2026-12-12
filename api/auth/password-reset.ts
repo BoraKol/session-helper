@@ -2,13 +2,16 @@ import { DatabaseNotConfiguredError } from '../../server/db.js';
 import { sendPasswordResetEmail } from '../../server/email-service.js';
 import { isResendConfigured } from '../../server/env.js';
 import {
+  buildClearSessionCookie,
   errorResponse,
   InvalidJsonError,
   isAllowedOrigin,
+  isSecureRequest,
   jsonResponse,
   logServerError,
   PayloadTooLargeError,
   readJsonBody,
+  resolvePublicOrigin,
 } from '../../server/http.js';
 import { extractClientIp, MemoryRateLimiter } from '../../server/rate-limit.js';
 import {
@@ -27,14 +30,6 @@ interface PasswordResetBody {
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const resetRateLimiter = new MemoryRateLimiter(6, 5 * 60_000);
-
-function getPublicOrigin(request: Request): string {
-  const url = new URL(request.url);
-  const proto =
-    request.headers.get('x-forwarded-proto') || url.protocol.replace(':', '');
-  const host = request.headers.get('x-forwarded-host') || url.host;
-  return `${proto}://${host}`;
-}
 
 export async function POST(request: Request): Promise<Response> {
   if (!isAllowedOrigin(request)) {
@@ -77,7 +72,7 @@ export async function POST(request: Request): Promise<Response> {
           purpose: 'password_reset',
           ttlMinutes: 30,
         });
-        const resetUrl = `${getPublicOrigin(request)}/?resetToken=${encodeURIComponent(rawToken)}`;
+        const resetUrl = `${resolvePublicOrigin(request)}/?resetToken=${encodeURIComponent(rawToken)}`;
         await sendPasswordResetEmail({
           to: user.email,
           displayName: user.displayName,
@@ -125,10 +120,17 @@ export async function POST(request: Request): Promise<Response> {
       }
 
       await updateUserPassword(userId, newPassword);
-      return jsonResponse({
-        ok: true,
-        message: 'Şifreniz başarıyla güncellendi. Yeni şifrenizle giriş yapabilirsiniz.',
-      });
+      return jsonResponse(
+        {
+          ok: true,
+          message:
+            'Şifreniz başarıyla güncellendi. Yeni şifrenizle giriş yapabilirsiniz.',
+        },
+        200,
+        {
+          'Set-Cookie': buildClearSessionCookie(isSecureRequest(request)),
+        }
+      );
     }
 
     return errorResponse('Geçersiz işlem türü.', 400);

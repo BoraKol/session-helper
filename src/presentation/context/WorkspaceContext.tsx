@@ -184,7 +184,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let active = true;
     const unsubBackend = backendStatus.subscribe((nextMode) => {
-      if (active) setStorageMode(nextMode);
+      if (active) {
+        setStorageMode(nextMode);
+        setEmailEnabled(backendStatus.emailEnabled);
+      }
     });
     const unsubAi = backendStatus.subscribeAi((nextAi) => {
       if (active) setAiStatus(nextAi);

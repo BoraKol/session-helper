@@ -155,7 +155,9 @@ export class BackendClient implements IBackendStatus {
 
   private async probeHealth(): Promise<StorageMode> {
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 4500);
+    // 9s accommodates Neon Free Tier cold-start wake-up (~1.5-4.5s) cleanly
+    const timer = window.setTimeout(() => controller.abort(), 9000);
+    let transientFailure = false;
     try {
       const res = await fetch('/api/health', {
         method: 'GET',
@@ -203,17 +205,30 @@ export class BackendClient implements IBackendStatus {
           );
           return 'neon-postgres';
         }
+
+        // Transient 5xx (e.g., Neon waking up) — allow retry on next login/register
+        if (res.status >= 500 || (data.storage === 'neon-postgres' && !data.ready)) {
+          transientFailure = true;
+        }
+      } else if (res.status >= 500) {
+        transientFailure = true;
       }
     } catch {
-      // Plain Vite dev server or offline environment -> local browser mode
+      // Timeout or temporary network error — allow retry on next auth attempt
+      transientFailure = true;
     } finally {
       window.clearTimeout(timer);
+      if (transientFailure) {
+        this.probePromise = null;
+      }
     }
 
     this.setMode('local-browser');
     this.logger.info(
       'backend',
-      'Remote Neon backend not configured; using browser-local encrypted storage'
+      transientFailure
+        ? 'Backend health check timed out or returned transient error; will retry on next auth action'
+        : 'Remote Neon backend not configured; using browser-local encrypted storage'
     );
     return 'local-browser';
   }

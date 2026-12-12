@@ -69,7 +69,11 @@ export function parseCookie(request: Request, name: string): string | null {
     if (idx === -1) continue;
     const key = part.slice(0, idx).trim();
     if (key === name) {
-      return decodeURIComponent(part.slice(idx + 1).trim());
+      try {
+        return decodeURIComponent(part.slice(idx + 1).trim());
+      } catch {
+        return null;
+      }
     }
   }
   return null;
@@ -77,13 +81,32 @@ export function parseCookie(request: Request, name: string): string | null {
 
 export function isSecureRequest(request: Request): boolean {
   if (isProductionRuntime()) return true;
-  const proto = request.headers.get('x-forwarded-proto');
+  const proto = request.headers
+    .get('x-forwarded-proto')
+    ?.split(',')[0]
+    ?.trim()
+    .toLowerCase();
   if (proto === 'https') return true;
   try {
     return new URL(request.url).protocol === 'https:';
   } catch {
     return false;
   }
+}
+
+export function resolvePublicOrigin(request: Request): string {
+  const url = new URL(request.url);
+  const proto =
+    request.headers
+      .get('x-forwarded-proto')
+      ?.split(',')[0]
+      ?.trim()
+      .toLowerCase() || url.protocol.replace(':', '');
+  const host =
+    request.headers.get('x-forwarded-host')?.split(',')[0]?.trim() ||
+    request.headers.get('host')?.split(',')[0]?.trim() ||
+    url.host;
+  return `${proto}://${host}`;
 }
 
 export function buildSessionCookie(token: string, secure: boolean): string {
@@ -131,6 +154,8 @@ export function isAllowedOrigin(request: Request): boolean {
       ?.split(',')[0]
       ?.trim();
     if (forwardedHost && parsedOrigin.host === forwardedHost) return true;
+    const directHost = request.headers.get('host')?.split(',')[0]?.trim();
+    if (directHost && parsedOrigin.host === directHost) return true;
     return false;
   } catch {
     return false;
