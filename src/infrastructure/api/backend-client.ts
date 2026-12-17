@@ -116,18 +116,48 @@ export class BackendClient implements IBackendStatus {
 
   public async requestJson<T>(
     path: string,
-    init: RequestInit = {}
+    init: RequestInit = {},
+    timeoutMs = 15_000
   ): Promise<T> {
     const headers = new Headers(init.headers);
     if (init.body && !headers.has('Content-Type')) {
       headers.set('Content-Type', 'application/json');
     }
 
-    const res = await fetch(path, {
-      ...init,
-      credentials: 'same-origin',
-      headers,
-    });
+    const controller = new AbortController();
+    const externalSignal = init.signal;
+    const onExternalAbort = () => controller.abort();
+    if (externalSignal) {
+      if (externalSignal.aborted) controller.abort();
+      else externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+
+    const timer =
+      typeof globalThis.setTimeout === 'function'
+        ? globalThis.setTimeout(() => controller.abort(), timeoutMs)
+        : null;
+
+    let res: Response;
+    try {
+      res = await fetch(path, {
+        ...init,
+        credentials: 'same-origin',
+        headers,
+        signal: controller.signal,
+      });
+    } catch (err) {
+      if (controller.signal.aborted && !externalSignal?.aborted) {
+        throw new ApiClientError(
+          'Sunucu yanıtı zaman aşımına uğradı. Lütfen bağlantınızı kontrol edip tekrar deneyin.',
+          408,
+          'TIMEOUT'
+        );
+      }
+      throw err;
+    } finally {
+      if (timer !== null) globalThis.clearTimeout(timer);
+      externalSignal?.removeEventListener('abort', onExternalAbort);
+    }
 
     const contentType = res.headers.get('content-type') || '';
     const isJson = contentType.includes('application/json');

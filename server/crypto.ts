@@ -418,3 +418,133 @@ export function decryptWorkspacePii(
     })),
   };
 }
+
+function getRecordId(item: Record<string, unknown>, key = 'id'): string {
+  const val = item[key];
+  return typeof val === 'string' && val.trim() ? val.trim() : '';
+}
+
+/**
+ * Conflict-free server-side reconciliation for concurrent multi-IP / multi-device writes.
+ * Preserves bookings, sessions, reminders, and audit logs committed by another machine
+ * (e.g. a 24/7 public client booking via /api/public or a second clinic device) that the
+ * stale client had never seen, while still honoring explicit edits/deletions of known records.
+ */
+export function reconcileWorkspaceSnapshots(params: {
+  clientSnapshot: WorkspacePayloadDto;
+  serverSnapshot: WorkspacePayloadDto;
+  knownBookingIds?: ReadonlySet<string>;
+  knownSessionIds?: ReadonlySet<string>;
+  knownReminderIds?: ReadonlySet<string>;
+}): { snapshot: WorkspacePayloadDto; mergedExternalCount: number } {
+  const {
+    clientSnapshot,
+    serverSnapshot,
+    knownBookingIds,
+    knownSessionIds,
+    knownReminderIds,
+  } = params;
+
+  const activeClinicIds = new Set(
+    (clientSnapshot.clinics ?? [])
+      .map((c) => getRecordId(c, 'id'))
+      .filter(Boolean)
+  );
+  const clinicStillExists = (item: Record<string, unknown>): boolean => {
+    const cid = getRecordId(item, 'clinicId');
+    return !cid || activeClinicIds.size === 0 || activeClinicIds.has(cid);
+  };
+
+  let mergedExternalCount = 0;
+
+  // 1. Merge unseen bookings from server (e.g., concurrent 7/24 public bookings)
+  const clientBookingIds = new Set(
+    (clientSnapshot.bookings ?? []).map((b) => getRecordId(b, 'id')).filter(Boolean)
+  );
+  const unseenServerBookings = (serverSnapshot.bookings ?? []).filter((b) => {
+    const id = getRecordId(b, 'id');
+    if (!id || clientBookingIds.has(id)) return false;
+    if (knownBookingIds && knownBookingIds.has(id)) return false;
+    return clinicStillExists(b);
+  });
+  mergedExternalCount += unseenServerBookings.length;
+
+  // 2. Merge unseen non-demo sessions from server
+  const clientSessionIds = new Set(
+    (clientSnapshot.sessions ?? [])
+      .map((s) => getRecordId(s, 'sessionId'))
+      .filter(Boolean)
+  );
+  const unseenServerSessions = (serverSnapshot.sessions ?? []).filter((s) => {
+    const sid = getRecordId(s, 'sessionId');
+    if (!sid || sid === 'demo-session-1' || clientSessionIds.has(sid)) return false;
+    if (knownSessionIds && knownSessionIds.has(sid)) return false;
+    return clinicStillExists(s);
+  });
+  mergedExternalCount += unseenServerSessions.length;
+
+  // 3. Merge unseen SMS reminder records from server
+  const clientReminderIds = new Set(
+    (clientSnapshot.smsReminders ?? []).map((r) => getRecordId(r, 'id')).filter(Boolean)
+  );
+  const unseenServerReminders = (serverSnapshot.smsReminders ?? []).filter((r) => {
+    const rid = getRecordId(r, 'id');
+    if (!rid || clientReminderIds.has(rid)) return false;
+    if (knownReminderIds && knownReminderIds.has(rid)) return false;
+    return clinicStillExists(r);
+  });
+  mergedExternalCount += unseenServerReminders.length;
+
+  // 4. Union audit logs deduplicated by id, newest first
+  const seenAuditIds = new Set<string>();
+  const mergedAuditLogs: Array<Record<string, unknown>> = [];
+  for (const entry of [
+    ...(clientSnapshot.auditLogs ?? []),
+    ...(serverSnapshot.auditLogs ?? []),
+  ]) {
+    const aid = getRecordId(entry, 'id');
+    if (aid && seenAuditIds.has(aid)) continue;
+    if (aid) seenAuditIds.add(aid);
+    mergedAuditLogs.push(entry);
+  }
+  mergedAuditLogs.sort((a, b) =>
+    String(b.timestamp ?? '').localeCompare(String(a.timestamp ?? ''))
+  );
+
+  // Preserve server-assigned publicCodes on clinics if client payload lacked them
+  const serverPublicCodes = new Map<string, string>();
+  for (const sc of serverSnapshot.clinics ?? []) {
+    const cid = getRecordId(sc, 'id');
+    const code = typeof sc.publicCode === 'string' ? sc.publicCode.trim() : '';
+    if (cid && code) serverPublicCodes.set(cid, code);
+  }
+  const mergedClinics = (clientSnapshot.clinics ?? []).map((c) => {
+    const cid = getRecordId(c, 'id');
+    const hasCode = typeof c.publicCode === 'string' && c.publicCode.trim();
+    if (!hasCode && cid && serverPublicCodes.has(cid)) {
+      return { ...c, publicCode: serverPublicCodes.get(cid) };
+    }
+    return c;
+  });
+
+  const merged: WorkspacePayloadDto = {
+    ...clientSnapshot,
+    clinics: mergedClinics,
+    bookings: [...unseenServerBookings, ...(clientSnapshot.bookings ?? [])].slice(
+      0,
+      MAX_BOOKINGS
+    ),
+    sessions: [...(clientSnapshot.sessions ?? []), ...unseenServerSessions].slice(
+      0,
+      MAX_SESSIONS
+    ),
+    smsReminders: [
+      ...(clientSnapshot.smsReminders ?? []),
+      ...unseenServerReminders,
+    ].slice(0, MAX_SMS_REMINDERS),
+    auditLogs: mergedAuditLogs.slice(0, MAX_AUDIT_LOGS),
+    updatedAt: new Date().toISOString(),
+  };
+
+  return { snapshot: merged, mergedExternalCount };
+}

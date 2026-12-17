@@ -174,7 +174,7 @@ export function getAvailableSlots(params: {
 
     if (cursor >= minFilter && slotEnd <= maxFilter) {
       const overlaps = occupiedRanges.some(
-        (r) => cursor < r.end && slotEnd > r.start
+        (r) => cursor < r.end && slotEnd + buffer > r.start
       );
       if (!overlaps) {
         slots.push({

@@ -13,6 +13,7 @@ import {
 import {
   claimReminderDispatch,
   listWorkspacesForReminderCron,
+  releaseReminderDispatch,
 } from '../../server/repositories.js';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -84,13 +85,19 @@ export async function GET(request: Request): Promise<Response> {
 
   try {
     const nowMs = Date.now();
+    // Stay safely inside Vercel Hobby's 10s serverless execution budget
+    const deadlineMs = nowMs + 7_500;
     const workspaces = await listWorkspacesForReminderCron(100);
     let sentCount = 0;
     let skippedCount = 0;
     let failedCount = 0;
+    let timeBudgetReached = false;
 
     for (const ws of workspaces) {
-      if (sentCount >= MAX_EMAILS_PER_RUN) break;
+      if (sentCount >= MAX_EMAILS_PER_RUN || Date.now() >= deadlineMs) {
+        if (Date.now() >= deadlineMs) timeBudgetReached = true;
+        break;
+      }
 
       const clinicsById = new Map<string, Record<string, unknown>>();
       for (const clinic of ws.snapshot.clinics ?? []) {
@@ -100,7 +107,10 @@ export async function GET(request: Request): Promise<Response> {
       }
 
       for (const booking of ws.snapshot.bookings ?? []) {
-        if (sentCount >= MAX_EMAILS_PER_RUN) break;
+        if (sentCount >= MAX_EMAILS_PER_RUN || Date.now() >= deadlineMs) {
+          if (Date.now() >= deadlineMs) timeBudgetReached = true;
+          break;
+        }
 
         const id = typeof booking.id === 'string' ? booking.id : '';
         const status = typeof booking.status === 'string' ? booking.status : '';
@@ -175,7 +185,7 @@ export async function GET(request: Request): Promise<Response> {
             : 'Uzman';
 
         try {
-          await sendAppointmentReminderEmail({
+          const emailRes = await sendAppointmentReminderEmail({
             to: clientEmail,
             businessName,
             practitionerName,
@@ -191,9 +201,15 @@ export async function GET(request: Request): Promise<Response> {
                 ? booking.meetingLink
                 : undefined,
           });
-          sentCount += 1;
+          if (emailRes.sent) {
+            sentCount += 1;
+          } else {
+            failedCount += 1;
+            await releaseReminderDispatch(id).catch(() => {});
+          }
         } catch (sendErr) {
           failedCount += 1;
+          await releaseReminderDispatch(id).catch(() => {});
           logServerError('cron/reminders:send', sendErr);
         }
       }
@@ -205,6 +221,7 @@ export async function GET(request: Request): Promise<Response> {
       sentCount,
       skippedCount,
       failedCount,
+      timeBudgetReached,
     });
   } catch (err) {
     logServerError('cron/reminders', err);

@@ -846,3 +846,85 @@ test('setup & calendar-sync regressions: online ICS link toggle, X-WR-TIMEZONE, 
     false
   );
 });
+
+test('scheduling & concierge workflow edge cases: symmetrical buffer, closed-weekend smart link, and past-time guard', () => {
+  const weekdayConfig = {
+    ...SECTOR_TEMPLATES.psychology,
+    workStart: '09:00',
+    workEnd: '17:00',
+    bufferMinutes: 15,
+    workingDays: [1, 2, 3, 4, 5],
+    services: [
+      {
+        id: 'srv-30',
+        name: 'Görüşme',
+        durationMinutes: 30,
+        mode: 'Online' as const,
+        intentTag: 'ONLINE_ON_GORUSME' as const,
+      },
+    ],
+  };
+
+  // Existing booking 10:15-10:45 with 15m buffer -> 09:45-10:15 has 0m gap and MUST be blocked!
+  const existing = createZeroPiiBooking({
+    config: weekdayConfig,
+    service: weekdayConfig.services[0],
+    mode: 'Online',
+    date: '2026-12-14',
+    startTime: '10:15',
+    sessionId: 's-buf',
+    hashedPhone: 'b'.repeat(64),
+    localClientName: 'Mert',
+    intakeAnswers: {},
+  });
+  const slots = getAvailableSlots({
+    config: weekdayConfig,
+    date: '2026-12-14',
+    durationMinutes: 30,
+    existingBookings: [existing],
+  });
+  assert.equal(
+    slots.some((s) => s.startTime === '09:45'),
+    false,
+    'Slot ending right at next booking start with 0m buffer must be blocked'
+  );
+  assert.equal(
+    slots.some((s) => s.startTime === '09:00'),
+    true,
+    '09:00-09:30 leaves 45m gap before 10:15 and must remain open'
+  );
+
+  // Smart link consent on Saturday evening for Mon-Fri clinic must skip closed Sunday and offer Monday slots!
+  const smartSession: ChatSession = {
+    sessionId: 's-weekend',
+    hashedPhone: 'c'.repeat(64),
+    displayPhoneMasked: '+90 532 *** ** 12',
+    localClientName: 'Yeni Danışan',
+    consentStatus: 'PENDING_CONSENT',
+    activeIntent: 'ONLINE_ON_GORUSME',
+    activeIntentLabel: 'Online Ön Görüşme',
+    humanTakeover: false,
+    messages: [],
+    intakeAnswers: {},
+    updatedAt: '2026-12-12T15:00:00.000Z',
+  };
+  const consentedWeekend = processConciergeMessage({
+    config: weekdayConfig,
+    session: smartSession,
+    bookings: [],
+    text: 'Onaylıyorum',
+    nowISO: '2026-12-12T15:00:00.000Z', // Saturday -> Sunday closed -> Monday 14 Aralık open!
+  });
+  assert.match(consentedWeekend.newMessages.at(-1)?.text ?? '', /14 Aralık|09:00/);
+
+  // Explicit request for already-elapsed clock time today must NOT book in the past
+  const pastAttempt = processConciergeMessage({
+    config: weekdayConfig,
+    session: { ...smartSession, consentStatus: 'CONSENT_GRANTED' },
+    bookings: [],
+    text: 'Bugün 09:00 için onaylıyorum',
+    nowISO: new Date(2026, 11, 14, 15, 0, 0).toISOString(), // Local Monday 15:00
+  });
+  assert.equal(pastAttempt.createdBooking, undefined);
+  assert.match(pastAttempt.newMessages.at(-1)?.text ?? '', /geçmiş görünüyor/i);
+});

@@ -21,9 +21,12 @@ import type {
 import {
   createZeroPiiBooking,
   detectSensitiveMedicalContent,
+  formatWorkingDaysLabelTR,
   generateSafeId,
   getAvailableSlots,
+  getLunchBreakRange,
   getUpcomingDates,
+  isClinicOpenOnDate,
   isErasureCommand,
   isExplicitConsent,
   shortHashRef,
@@ -146,7 +149,9 @@ export class HybridComputeEngine implements IComputeEngine {
 
     // 3. Build strictly anonymized, slot-grounded context for adaptive Gemini router
     const baseDate = input.nowISO ? new Date(input.nowISO) : new Date();
-    const upcomingDates = getUpcomingDates(3, baseDate);
+    const upcomingDates = getUpcomingDates(7, baseDate)
+      .filter((dateISO) => isClinicOpenOnDate(input.config, dateISO))
+      .slice(0, 4);
     const defaultDuration = input.config.services[0]?.durationMinutes ?? 45;
 
     const availableSlots = upcomingDates.map((dateISO) => ({
@@ -159,6 +164,11 @@ export class HybridComputeEngine implements IComputeEngine {
         existingBookings: input.bookings,
       }).map((slot) => slot.startTime),
     }));
+
+    const lunch = getLunchBreakRange(input.config);
+    const workingHoursLabel = `${formatWorkingDaysLabelTR(input.config.workingDays)} · ${input.config.workStart} - ${input.config.workEnd}${
+      lunch ? ` (Öğle arası ${lunch.startLabel}–${lunch.endLabel})` : ''
+    }`;
 
     const recentTranscript = input.session.messages
       .filter((m) => m.sender === 'client' || m.sender === 'ai')
@@ -177,7 +187,7 @@ export class HybridComputeEngine implements IComputeEngine {
             businessName: input.config.businessName,
             sector: input.config.sector,
             practitionerName: input.config.practitionerName,
-            workingHoursLabel: `${input.config.workStart} - ${input.config.workEnd}`,
+            workingHoursLabel,
             services: input.config.services.map((s) => ({
               name: s.name,
               durationMinutes: s.durationMinutes,

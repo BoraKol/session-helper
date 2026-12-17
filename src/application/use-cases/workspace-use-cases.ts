@@ -29,6 +29,7 @@ import {
   getDefaultReminderTemplates,
   maskPhoneForDisplay,
   normalizeWhatsAppPhone,
+  parseMinutes,
   PRESET_ORDER,
   presetClinicId,
   renderReminderPreview,
@@ -121,9 +122,14 @@ export class WorkspaceUseCases {
       return existing;
     }
     const created = await createInitialWorkspaceSnapshot(ownerId, this.crypto);
-    await this.repo.save(created);
+    const persisted = await this.persist(created);
     this.logger.info('workspace', 'Initialized new local workspace', { ownerId });
-    return created;
+    return persisted;
+  }
+
+  private async persist(next: WorkspaceSnapshot): Promise<WorkspaceSnapshot> {
+    const reconciled = await this.repo.save(next);
+    return reconciled ?? next;
   }
 
   public async selectSector(
@@ -153,9 +159,9 @@ export class WorkspaceUseCases {
       ),
       updatedAt: new Date().toISOString(),
     };
-    await this.repo.save(next);
+    const persisted = await this.persist(next);
     this.logger.info('workspace', 'Switched sector preset', { sector });
-    return { snapshot: next, clinicName: target.businessName };
+    return { snapshot: persisted, clinicName: target.businessName };
   }
 
   public async selectClinic(
@@ -175,8 +181,8 @@ export class WorkspaceUseCases {
       ),
       updatedAt: new Date().toISOString(),
     };
-    await this.repo.save(next);
-    return { snapshot: next, clinicName: target.businessName };
+    const persisted = await this.persist(next);
+    return { snapshot: persisted, clinicName: target.businessName };
   }
 
   public async saveClinic(
@@ -211,12 +217,14 @@ export class WorkspaceUseCases {
       updatedAt: new Date().toISOString(),
     };
 
-    await this.repo.save(next);
+    const persisted = await this.persist(next);
+    const savedClinic =
+      persisted.clinics.find((c) => c.id === sanitized.id) ?? sanitized;
     this.logger.info('workspace', 'Saved clinic configuration', {
-      clinicId: sanitized.id,
-      sector: sanitized.sector,
+      clinicId: savedClinic.id,
+      sector: savedClinic.sector,
     });
-    return { snapshot: next, savedClinic: sanitized };
+    return { snapshot: persisted, savedClinic };
   }
 
   public async deleteClinic(
@@ -249,9 +257,9 @@ export class WorkspaceUseCases {
       pointers: { ...snapshot.pointers, activeClinicId: nextActiveId },
       updatedAt: new Date().toISOString(),
     };
-    await this.repo.save(next);
+    const persisted = await this.persist(next);
     this.logger.info('workspace', 'Deleted saved clinic profile', { clinicId });
-    return next;
+    return persisted;
   }
 
   public async selectSession(
@@ -266,8 +274,7 @@ export class WorkspaceUseCases {
       pointers: { ...snapshot.pointers, activeSessionId: sessionId },
       updatedAt: new Date().toISOString(),
     };
-    await this.repo.save(next);
-    return next;
+    return this.persist(next);
   }
 
   public async sendClientMessage(params: {
@@ -324,14 +331,14 @@ export class WorkspaceUseCases {
       updatedAt: nowISO,
     };
 
-    await this.repo.save(next);
+    const persisted = await this.persist(next);
     this.logger.info('concierge', 'Processed client message', {
       workerMode: this.compute.mode,
       bookingCreated: Boolean(result.createdBooking),
       auditEvents: result.auditLogs.length,
     });
 
-    return { snapshot: next, createdBooking: result.createdBooking };
+    return { snapshot: persisted, createdBooking: result.createdBooking };
   }
 
   public async resetOrTriggerDemoSession(params: {
@@ -442,8 +449,7 @@ export class WorkspaceUseCases {
       updatedAt: nowISO,
     };
 
-    await this.repo.save(next);
-    return next;
+    return this.persist(next);
   }
 
   public async toggleHumanTakeover(params: {
@@ -496,8 +502,7 @@ export class WorkspaceUseCases {
       updatedAt: nowISO,
     };
 
-    await this.repo.save(next);
-    return next;
+    return this.persist(next);
   }
 
   public async sendPractitionerReply(params: {
@@ -532,8 +537,7 @@ export class WorkspaceUseCases {
       sessions,
       updatedAt: nowISO,
     };
-    await this.repo.save(next);
-    return next;
+    return this.persist(next);
   }
 
   public async purgeSession(
@@ -576,11 +580,11 @@ export class WorkspaceUseCases {
       updatedAt: nowISO,
     };
 
-    await this.repo.save(next);
+    const persisted = await this.persist(next);
     this.logger.warn('privacy', 'Session purged per Right-to-Erasure', {
       sessionRef: shortHashRef(target.hashedPhone),
     });
-    return next;
+    return persisted;
   }
 
   public async dispatchSmsReminders(params: {
@@ -651,12 +655,12 @@ export class WorkspaceUseCases {
       updatedAt: nowISO,
     };
 
-    await this.repo.save(next);
+    const persisted = await this.persist(next);
     this.logger.info('sms', 'Dispatched local SMS reminders', {
       count: entries.length,
       mode,
     });
-    return next;
+    return persisted;
   }
 
   public async updateSmsStatus(params: {
@@ -695,8 +699,7 @@ export class WorkspaceUseCases {
       smsReminders: Array.from(byId.values()),
       updatedAt: nowISO,
     };
-    await this.repo.save(next);
-    return next;
+    return this.persist(next);
   }
 
   public async toggleAuto24hSms(
@@ -750,8 +753,8 @@ export class WorkspaceUseCases {
       bookings: [...sample.bookings, ...snapshot.bookings],
       updatedAt: nowISO,
     };
-    await this.repo.save(next);
-    return { snapshot: next, addedCount: sample.bookings.length };
+    const persisted = await this.persist(next);
+    return { snapshot: persisted, addedCount: sample.bookings.length };
   }
 
   public async markBookingsSynced(
@@ -769,8 +772,7 @@ export class WorkspaceUseCases {
       bookings,
       updatedAt: new Date().toISOString(),
     };
-    await this.repo.save(next);
-    return next;
+    return this.persist(next);
   }
 
   public async updateBookingStatus(
@@ -782,18 +784,34 @@ export class WorkspaceUseCases {
     if (!target || target.status === nextStatus) return snapshot;
 
     if (nextStatus === 'Onaylandı') {
-      const targetClinic = target.clinicId || presetClinicId('psychology');
-      const conflict = snapshot.bookings.find(
-        (b) =>
-          b.id !== bookingId &&
-          belongsToClinic(b.clinicId, targetClinic) &&
-          b.status === 'Onaylandı' &&
-          b.date === target.date &&
-          b.startTime === target.startTime
+      const targetClinicId = target.clinicId || presetClinicId('psychology');
+      const targetClinic = snapshot.clinics.find((c) => c.id === targetClinicId);
+      const buffer = Math.max(0, targetClinic?.bufferMinutes ?? 15);
+      const targetStart = parseMinutes(target.startTime, 0);
+      const targetEnd = parseMinutes(
+        target.endTime,
+        targetStart + Math.max(10, target.durationMinutes || 30)
       );
+
+      const conflict = snapshot.bookings.find((b) => {
+        if (
+          b.id === bookingId ||
+          !belongsToClinic(b.clinicId, targetClinicId) ||
+          b.status !== 'Onaylandı' ||
+          b.date !== target.date
+        ) {
+          return false;
+        }
+        const bStart = parseMinutes(b.startTime, 0);
+        const bEnd = parseMinutes(
+          b.endTime,
+          bStart + Math.max(10, b.durationMinutes || 30)
+        );
+        return targetStart < bEnd + buffer && targetEnd + buffer > bStart;
+      });
       if (conflict) {
         throw new Error(
-          'Bu tarih ve saatte zaten başka bir onaylı randevu bulunuyor.'
+          'Bu tarih ve saat aralığı zaten başka bir onaylı randevu veya seans arası mola süresiyle çakışıyor.'
         );
       }
     }
@@ -844,8 +862,7 @@ export class WorkspaceUseCases {
       updatedAt: nowISO,
     };
 
-    await this.repo.save(next);
-    return next;
+    return this.persist(next);
   }
 
   public async createManualBooking(params: {
@@ -867,6 +884,15 @@ export class WorkspaceUseCases {
     }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
       throw new Error('Lütfen geçerli bir randevu tarihi seçin.');
+    }
+    const [yy, mm, dd] = date.split('-').map(Number);
+    const checkDate = new Date(Date.UTC(yy, mm - 1, dd));
+    if (
+      checkDate.getUTCFullYear() !== yy ||
+      checkDate.getUTCMonth() + 1 !== mm ||
+      checkDate.getUTCDate() !== dd
+    ) {
+      throw new Error('Lütfen takvimde geçerli bir tarih seçin.');
     }
     if (!/^\d{2}:\d{2}$/.test(startTime)) {
       throw new Error('Lütfen geçerli bir randevu saati seçin.');
@@ -979,7 +1005,7 @@ export class WorkspaceUseCases {
       updatedAt: nowISO,
     };
 
-    await this.repo.save(next);
-    return { snapshot: next, createdBooking };
+    const persisted = await this.persist(next);
+    return { snapshot: persisted, createdBooking };
   }
 }

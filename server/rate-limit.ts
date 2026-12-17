@@ -3,7 +3,7 @@ interface Bucket {
   resetAtMs: number;
 }
 
-const MAX_TRACKED_KEYS = 500;
+const MAX_TRACKED_KEYS = 2_000;
 
 /**
  * Bounded O(1) in-memory fixed-window rate limiter to protect Free Tier AI quotas.
@@ -68,12 +68,18 @@ export class MemoryRateLimiter {
 }
 
 export function extractClientIp(request: Request): string {
+  // Prioritize tamper-proof edge headers on Vercel before generic x-forwarded-for
+  const vercelForwarded = request.headers.get('x-vercel-forwarded-for');
+  if (vercelForwarded) {
+    const first = vercelForwarded.split(',')[0]?.trim();
+    if (first) return first.slice(0, 64);
+  }
+  const realIp = request.headers.get('x-real-ip')?.trim();
+  if (realIp) return realIp.slice(0, 64);
   const forwarded = request.headers.get('x-forwarded-for');
   if (forwarded) {
     const first = forwarded.split(',')[0]?.trim();
     if (first) return first.slice(0, 64);
   }
-  const realIp = request.headers.get('x-real-ip')?.trim();
-  if (realIp) return realIp.slice(0, 64);
   return 'anonymous';
 }

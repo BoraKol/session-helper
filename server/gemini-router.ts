@@ -14,6 +14,7 @@ export const DEFAULT_GEMINI_MODEL_POOL: readonly string[] = [
 ];
 
 const SLIDING_WINDOW_MS = 60_000;
+const MAX_TRACKED_TIMESTAMPS = 500;
 const MAX_LATENCY_SAMPLES = 20;
 const RATE_LIMIT_COOLDOWN_MS = 60_000;
 const UNAVAILABLE_MODEL_COOLDOWN_MS = 10 * 60_000;
@@ -120,7 +121,7 @@ function extractHttpStatus(error: unknown): number | undefined {
  */
 export class AdaptiveGeminiRouter {
   private readonly pool: string[];
-  private readonly requestTimestamps: number[] = [];
+  private requestTimestamps: number[] = [];
   private readonly latencySamples: number[] = [];
   private readonly health = new Map<string, ModelHealth>();
   private inFlight = 0;
@@ -307,11 +308,20 @@ export class AdaptiveGeminiRouter {
 
   private pruneTimestamps(nowMs: number): void {
     const cutoff = nowMs - SLIDING_WINDOW_MS;
-    while (
-      this.requestTimestamps.length > 0 &&
-      this.requestTimestamps[0] < cutoff
-    ) {
-      this.requestTimestamps.shift();
+    const len = this.requestTimestamps.length;
+    if (len === 0) return;
+
+    let firstValid = 0;
+    while (firstValid < len && this.requestTimestamps[firstValid] < cutoff) {
+      firstValid += 1;
+    }
+
+    const remaining = len - firstValid;
+    if (remaining > MAX_TRACKED_TIMESTAMPS) {
+      firstValid = len - MAX_TRACKED_TIMESTAMPS;
+    }
+    if (firstValid > 0) {
+      this.requestTimestamps = this.requestTimestamps.slice(firstValid);
     }
   }
 

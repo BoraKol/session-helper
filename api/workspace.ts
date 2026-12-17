@@ -81,17 +81,39 @@ export async function PUT(request: Request): Promise<Response> {
   }
 
   try {
-    const body = await readJsonBody<{ snapshot?: unknown }>(
-      request,
-      MAX_WORKSPACE_BYTES
-    );
+    const body = await readJsonBody<{
+      snapshot?: unknown;
+      baseVersion?: unknown;
+      knownBookingIds?: unknown;
+      knownSessionIds?: unknown;
+      knownReminderIds?: unknown;
+    }>(request, MAX_WORKSPACE_BYTES);
 
     if (!isValidSnapshot(body.snapshot)) {
       return errorResponse('Geçersiz çalışma alanı veri formatı.', 400);
     }
 
+    const toStringIds = (val: unknown, max: number): string[] | undefined => {
+      if (!Array.isArray(val)) return undefined;
+      return val
+        .filter((item): item is string => typeof item === 'string' && item.length <= 80)
+        .slice(0, max);
+    };
+
+    const baseVersion =
+      typeof body.baseVersion === 'number' &&
+      Number.isInteger(body.baseVersion) &&
+      body.baseVersion >= 1
+        ? body.baseVersion
+        : undefined;
+
     // Strict owner isolation: always bind ownerId from verified HttpOnly session
-    const saved = await saveUserWorkspace(session.sub, body.snapshot);
+    const saved = await saveUserWorkspace(session.sub, body.snapshot, {
+      baseVersion,
+      knownBookingIds: toStringIds(body.knownBookingIds, 150),
+      knownSessionIds: toStringIds(body.knownSessionIds, 60),
+      knownReminderIds: toStringIds(body.knownReminderIds, 150),
+    });
     return jsonResponse({ ok: true, ...saved });
   } catch (err) {
     if (err instanceof PayloadTooLargeError) {

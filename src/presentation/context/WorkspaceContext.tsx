@@ -141,6 +141,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<UserAccount | null>(null);
   const [snapshot, setSnapshot] = useState<WorkspaceSnapshot | null>(null);
+  const snapshotRef = useRef<WorkspaceSnapshot | null>(null);
+  const busyCountRef = useRef(0);
+  const mutationQueueRef = useRef<Promise<unknown>>(Promise.resolve());
   const [workspaceReady, setWorkspaceReady] = useState(false);
   const [activeTab, setActiveTab] = useState<WorkspaceTab>(initialParams.initialTab);
   const [createProfileSignal, setCreateProfileSignal] = useState(0);
@@ -152,6 +155,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     tone: ToastTone;
   } | null>(null);
   const toastSeqRef = useRef(0);
+
+  const commitSnapshot = useCallback((next: WorkspaceSnapshot | null) => {
+    snapshotRef.current = next;
+    setSnapshot(next);
+  }, []);
 
   const {
     authRepository,
@@ -215,7 +223,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const unsubscribe = authRepository.subscribe((nextUser) => {
       setUser(nextUser);
       if (!nextUser) {
-        setSnapshot(null);
+        commitSnapshot(null);
         setWorkspaceReady(false);
       }
     });
@@ -225,7 +233,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       unsubAi();
       unsubscribe();
     };
-  }, [authRepository, backendStatus, initialParams.autostart]);
+  }, [authRepository, backendStatus, initialParams.autostart, commitSnapshot]);
 
   // 2. Load owner-isolated encrypted local workspace + cross-tab sync
   useEffect(() => {
@@ -237,7 +245,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       .loadOrInitWorkspace(user.id)
       .then((loaded) => {
         if (!cancelled) {
-          setSnapshot(loaded);
+          commitSnapshot(loaded);
           setWorkspaceReady(true);
         }
       })
@@ -251,8 +259,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const unsubExternal = workspaceRepository.subscribeExternalChange(
       user.id,
       (externalSnap) => {
-        if (!cancelled) {
-          setSnapshot(externalSnap);
+        if (!cancelled && busyCountRef.current === 0) {
+          commitSnapshot(externalSnap);
         }
       }
     );
@@ -262,7 +270,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       if (
         document.visibilityState !== 'visible' ||
         user.isDemo ||
-        backendStatus.mode !== 'neon-postgres'
+        backendStatus.mode !== 'neon-postgres' ||
+        busyCountRef.current > 0
       ) {
         return;
       }
@@ -271,8 +280,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       void workspaceRepository
         .load(user.id)
         .then((fresh) => {
-          if (!cancelled && fresh && fresh.clinics.length > 0) {
-            setSnapshot(fresh);
+          if (
+            !cancelled &&
+            busyCountRef.current === 0 &&
+            fresh &&
+            fresh.clinics.length > 0
+          ) {
+            commitSnapshot(fresh);
           }
         })
         .catch(() => {});
@@ -289,7 +303,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         document.removeEventListener('visibilitychange', onVisibilityChange);
       }
     };
-  }, [authReady, user, backendStatus, workspaceRepository, workspaceUseCases]);
+  }, [authReady, user, backendStatus, workspaceRepository, workspaceUseCases, commitSnapshot]);
 
   const clinics = useMemo(() => snapshot?.clinics ?? [], [snapshot?.clinics]);
   const savedProfiles = useMemo(
@@ -357,23 +371,62 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, [activeClinic, activeBookingsCount, bookings, sessions, smsReminders]);
 
   const runAction = useCallback(
-    async <T,>(
+    <T,>(
       fn: () => Promise<T>,
       fallbackError: string
     ): Promise<T | undefined> => {
-      setBusy(true);
-      setErrorBanner(null);
-      try {
-        return await fn();
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : fallbackError;
-        setErrorBanner(msg);
-        throw err;
-      } finally {
-        setBusy(false);
-      }
+      const execute = async (): Promise<T> => {
+        busyCountRef.current += 1;
+        setBusy(true);
+        setErrorBanner(null);
+        try {
+          return await fn();
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : fallbackError;
+          setErrorBanner(msg);
+          throw err;
+        } finally {
+          busyCountRef.current = Math.max(0, busyCountRef.current - 1);
+          if (busyCountRef.current === 0) {
+            setBusy(false);
+          }
+        }
+      };
+
+      // Serialize mutations in FIFO order so rapid clicks never clobber each other with stale snapshots
+      const chained = mutationQueueRef.current.then(execute, execute);
+      mutationQueueRef.current = chained.catch(() => undefined);
+      return chained;
     },
     []
+  );
+
+  const resolveLatestClinic = useCallback(
+    (snap: WorkspaceSnapshot): StoredClinicProfile | null => {
+      if (!snap.clinics.length) return null;
+      return (
+        snap.clinics.find((c) => c.id === snap.pointers.activeClinicId) ??
+        snap.clinics[0]
+      );
+    },
+    []
+  );
+
+  const resolveLatestSession = useCallback(
+    (snap: WorkspaceSnapshot, clinicId: string): ChatSession | null => {
+      const scoped = snap.sessions.filter(
+        (s) =>
+          s.sessionId === DEMO_SESSION_ID ||
+          (s.clinicId || defaultClinicId) === clinicId
+      );
+      const ptr = snap.pointers.activeSessionId;
+      return (
+        scoped.find((s) => s.sessionId === ptr) ??
+        scoped[0] ??
+        null
+      );
+    },
+    [defaultClinicId]
   );
 
   const enterDemo = useCallback(async () => {
@@ -391,72 +444,90 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const switchSector = useCallback(
     async (sector: SectorKey) => {
-      if (!snapshot || busy || activeClinic?.id === presetClinicId(sector)) return;
+      if (!snapshotRef.current || activeClinic?.id === presetClinicId(sector)) return;
       await runAction(async () => {
-        const res = await workspaceUseCases.selectSector(snapshot, sector);
-        setSnapshot(res.snapshot);
+        const cur = snapshotRef.current;
+        if (!cur) return;
+        const res = await workspaceUseCases.selectSector(cur, sector);
+        commitSnapshot(res.snapshot);
         notify(`${res.clinicName} şablonuna geçildi.`);
       }, 'Sektör şablonu değiştirilemedi.').catch(() => {});
     },
-    [snapshot, busy, activeClinic?.id, runAction, workspaceUseCases, notify]
+    [activeClinic?.id, runAction, workspaceUseCases, commitSnapshot, notify]
   );
 
   const selectSavedProfile = useCallback(
     async (profile: BusinessConfig) => {
-      if (!snapshot || busy || !profile.id || activeClinic?.id === profile.id) return;
+      if (!snapshotRef.current || !profile.id || activeClinic?.id === profile.id) return;
       await runAction(async () => {
-        const res = await workspaceUseCases.selectClinic(snapshot, profile.id!);
-        setSnapshot(res.snapshot);
+        const cur = snapshotRef.current;
+        if (!cur) return;
+        const res = await workspaceUseCases.selectClinic(cur, profile.id!);
+        commitSnapshot(res.snapshot);
         notify(`${res.clinicName} profili etkinleştirildi.`);
       }, 'İşletme profili seçilemedi.').catch(() => {});
     },
-    [snapshot, busy, activeClinic?.id, runAction, workspaceUseCases, notify]
+    [activeClinic?.id, runAction, workspaceUseCases, commitSnapshot, notify]
   );
 
   const deleteSavedProfile = useCallback(
     async (profileId: string) => {
-      if (!snapshot || busy) return;
+      if (!snapshotRef.current) return;
       await runAction(async () => {
-        const next = await workspaceUseCases.deleteClinic(snapshot, profileId);
-        setSnapshot(next);
+        const cur = snapshotRef.current;
+        if (!cur) return;
+        const next = await workspaceUseCases.deleteClinic(cur, profileId);
+        commitSnapshot(next);
         notify('Kayıtlı işletme profili kaldırıldı.');
       }, 'İşletme profili silinemedi.').catch(() => {});
     },
-    [snapshot, busy, runAction, workspaceUseCases, notify]
+    [runAction, workspaceUseCases, commitSnapshot, notify]
   );
 
   const saveConfig = useCallback(
     async (nextConfig: BusinessConfig) => {
-      if (!snapshot) return;
+      if (!snapshotRef.current) return;
       await runAction(async () => {
-        const res = await workspaceUseCases.saveClinic(snapshot, nextConfig);
-        setSnapshot(res.snapshot);
+        const cur = snapshotRef.current;
+        if (!cur) return;
+        const res = await workspaceUseCases.saveClinic(cur, nextConfig);
+        commitSnapshot(res.snapshot);
       }, 'Ayarlar kaydedilemedi.');
     },
-    [snapshot, runAction, workspaceUseCases]
+    [runAction, workspaceUseCases, commitSnapshot]
   );
 
   const selectSession = useCallback(
     async (sessionId: string) => {
-      if (!snapshot) return;
-      const next = await workspaceUseCases.selectSession(snapshot, sessionId);
-      setSnapshot(next);
+      if (!snapshotRef.current) return;
+      await runAction(async () => {
+        const cur = snapshotRef.current;
+        if (!cur) return;
+        const next = await workspaceUseCases.selectSession(cur, sessionId);
+        commitSnapshot(next);
+      }, 'Oturum seçilemedi.').catch(() => {});
     },
-    [snapshot, workspaceUseCases]
+    [runAction, workspaceUseCases, commitSnapshot]
   );
 
   const sendClientMessage = useCallback(
     async (text: string, voiceNote?: VoiceNoteMeta) => {
-      if (!snapshot || !activeClinic || !activeSession) return;
+      if (!snapshotRef.current) return;
       await runAction(async () => {
+        const cur = snapshotRef.current;
+        if (!cur) return;
+        const clinic = resolveLatestClinic(cur);
+        if (!clinic) return;
+        const session = resolveLatestSession(cur, clinic.id);
+        if (!session) return;
         const res = await workspaceUseCases.sendClientMessage({
-          snapshot,
-          clinic: activeClinic,
-          session: activeSession,
+          snapshot: cur,
+          clinic,
+          session,
           text,
           voiceNote,
         });
-        setSnapshot(res.snapshot);
+        commitSnapshot(res.snapshot);
         if (res.createdBooking) {
           notify(
             `Randevu onaylandı: ${res.createdBooking.serviceName} (${res.createdBooking.startTime})`
@@ -464,79 +535,110 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         }
       }, 'Mesaj işlenirken bir hata oluştu.').catch(() => {});
     },
-    [snapshot, activeClinic, activeSession, runAction, workspaceUseCases, notify]
+    [
+      runAction,
+      resolveLatestClinic,
+      resolveLatestSession,
+      workspaceUseCases,
+      commitSnapshot,
+      notify,
+    ]
   );
 
   const resetDemoSession = useCallback(async () => {
-    if (!snapshot || !activeClinic) return;
+    if (!snapshotRef.current) return;
     await runAction(async () => {
+      const cur = snapshotRef.current;
+      if (!cur) return;
+      const clinic = resolveLatestClinic(cur);
+      if (!clinic) return;
       const next = await workspaceUseCases.resetOrTriggerDemoSession({
-        snapshot,
-        clinic: activeClinic,
+        snapshot: cur,
+        clinic,
       });
-      setSnapshot(next);
+      commitSnapshot(next);
       setActiveTab('simulator');
       notify('Demo sohbeti sıfırlandı.');
     }, 'Sohbet sıfırlanırken bir hata oluştu.').catch(() => {});
-  }, [snapshot, activeClinic, runAction, workspaceUseCases, notify]);
+  }, [runAction, resolveLatestClinic, workspaceUseCases, commitSnapshot, notify]);
 
   const triggerEntry = useCallback(
     async (intentCode: EntryIntentCode) => {
-      if (!snapshot || !activeClinic) return;
+      if (!snapshotRef.current) return;
       await runAction(async () => {
+        const cur = snapshotRef.current;
+        if (!cur) return;
+        const clinic = resolveLatestClinic(cur);
+        if (!clinic) return;
         const next = await workspaceUseCases.resetOrTriggerDemoSession({
-          snapshot,
-          clinic: activeClinic,
+          snapshot: cur,
+          clinic,
           intentCode,
         });
-        setSnapshot(next);
+        commitSnapshot(next);
         notify('Senaryo WhatsApp simülatörüne yüklendi.');
       }, 'Senaryo başlatılırken bir hata oluştu.').catch(() => {});
     },
-    [snapshot, activeClinic, runAction, workspaceUseCases, notify]
+    [runAction, resolveLatestClinic, workspaceUseCases, commitSnapshot, notify]
   );
 
   const testIntentInSimulator = useCallback(
     async (intentCode: EntryIntentCode, preparedConfig: BusinessConfig) => {
-      if (!snapshot) return;
+      if (!snapshotRef.current) return;
       await runAction(async () => {
-        const saved = await workspaceUseCases.saveClinic(snapshot, preparedConfig);
+        const cur = snapshotRef.current;
+        if (!cur) return;
+        const saved = await workspaceUseCases.saveClinic(cur, preparedConfig);
         const next = await workspaceUseCases.resetOrTriggerDemoSession({
           snapshot: saved.snapshot,
           clinic: saved.savedClinic,
           intentCode,
         });
-        setSnapshot(next);
+        commitSnapshot(next);
         setActiveTab('simulator');
         notify(`${saved.savedClinic.businessName} için bağlantı canlı demoda açıldı.`);
       }, 'Bağlantı testi başlatılamadı.').catch(() => {});
     },
-    [snapshot, runAction, workspaceUseCases, notify]
+    [runAction, workspaceUseCases, commitSnapshot, notify]
   );
 
   const purgeActiveSession = useCallback(async () => {
-    if (!snapshot || !activeSession) return;
+    if (!snapshotRef.current) return;
     await runAction(async () => {
-      const next = await workspaceUseCases.purgeSession(
-        snapshot,
-        activeSession.sessionId
-      );
-      setSnapshot(next);
+      const cur = snapshotRef.current;
+      if (!cur) return;
+      const clinic = resolveLatestClinic(cur);
+      if (!clinic) return;
+      const session = resolveLatestSession(cur, clinic.id);
+      if (!session) return;
+      const next = await workspaceUseCases.purgeSession(cur, session.sessionId);
+      commitSnapshot(next);
       notify('Oturum ve randevu verileri kalıcı olarak silindi.');
     }, 'Oturum verileri silinemedi.').catch(() => {});
-  }, [snapshot, activeSession, runAction, workspaceUseCases, notify]);
+  }, [
+    runAction,
+    resolveLatestClinic,
+    resolveLatestSession,
+    workspaceUseCases,
+    commitSnapshot,
+    notify,
+  ]);
 
   const toggleTakeover = useCallback(
     async (sessionId: string, enabled: boolean) => {
-      if (!snapshot || !activeClinic) return;
+      if (!snapshotRef.current) return;
       await runAction(async () => {
+        const cur = snapshotRef.current;
+        if (!cur) return;
+        const clinic = resolveLatestClinic(cur);
+        if (!clinic) return;
         const next = await workspaceUseCases.toggleHumanTakeover({
-          snapshot,
+          snapshot: cur,
           sessionId,
           enabled,
-          practitionerLabel: activeClinic.practitionerName.trim() || 'Uzman',
+          practitionerLabel: clinic.practitionerName.trim() || 'Uzman',
         });
-        setSnapshot(next);
+        commitSnapshot(next);
         notify(
           enabled
             ? 'Sohbeti canlı olarak devraldınız.'
@@ -544,23 +646,25 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         );
       }, 'Canlı devralma güncellenemedi.').catch(() => {});
     },
-    [snapshot, activeClinic, runAction, workspaceUseCases, notify]
+    [runAction, resolveLatestClinic, workspaceUseCases, commitSnapshot, notify]
   );
 
   const sendPractitionerReply = useCallback(
     async (sessionId: string, text: string) => {
-      if (!snapshot) return;
+      if (!snapshotRef.current) return;
       await runAction(async () => {
+        const cur = snapshotRef.current;
+        if (!cur) return;
         const next = await workspaceUseCases.sendPractitionerReply({
-          snapshot,
+          snapshot: cur,
           sessionId,
           text,
         });
-        setSnapshot(next);
+        commitSnapshot(next);
         notify('Yanıtınız danışana iletildi.');
       }, 'Yanıt gönderilemedi.').catch(() => {});
     },
-    [snapshot, runAction, workspaceUseCases, notify]
+    [runAction, workspaceUseCases, commitSnapshot, notify]
   );
 
   const dispatchSms = useCallback(
@@ -568,15 +672,19 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       entries: Array<{ item: SmsQueueItem; messageBody: string }>,
       mode: SmsDispatchMode
     ) => {
-      if (!snapshot || !activeClinic || entries.length === 0) return;
+      if (!snapshotRef.current || entries.length === 0) return;
       await runAction(async () => {
+        const cur = snapshotRef.current;
+        if (!cur) return;
+        const clinic = resolveLatestClinic(cur);
+        if (!clinic) return;
         const next = await workspaceUseCases.dispatchSmsReminders({
-          snapshot,
-          clinicId: activeClinic.id,
+          snapshot: cur,
+          clinicId: clinic.id,
           entries,
           mode,
         });
-        setSnapshot(next);
+        commitSnapshot(next);
         notify(
           entries.length === 1
             ? `${entries[0].item.booking.localClientName} hatırlatması gönderildi olarak işaretlendi.`
@@ -584,7 +692,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         );
       }, 'SMS gönderilirken bir hata oluştu.');
     },
-    [snapshot, activeClinic, runAction, workspaceUseCases, notify]
+    [runAction, resolveLatestClinic, workspaceUseCases, commitSnapshot, notify]
   );
 
   const updateSmsStatus = useCallback(
@@ -593,16 +701,20 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       nextStatus: 'queued' | 'skipped',
       messageBody: string
     ) => {
-      if (!snapshot || !activeClinic) return;
+      if (!snapshotRef.current) return;
       await runAction(async () => {
+        const cur = snapshotRef.current;
+        if (!cur) return;
+        const clinic = resolveLatestClinic(cur);
+        if (!clinic) return;
         const next = await workspaceUseCases.updateSmsStatus({
-          snapshot,
-          clinicId: activeClinic.id,
+          snapshot: cur,
+          clinicId: clinic.id,
           item,
           nextStatus,
           messageBody,
         });
-        setSnapshot(next);
+        commitSnapshot(next);
         notify(
           nextStatus === 'skipped'
             ? `${item.booking.localClientName} SMS kuyruğundan atlandı.`
@@ -610,19 +722,23 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         );
       }, 'SMS kuyruk durumu güncellenemedi.').catch(() => {});
     },
-    [snapshot, activeClinic, runAction, workspaceUseCases, notify]
+    [runAction, resolveLatestClinic, workspaceUseCases, commitSnapshot, notify]
   );
 
   const toggleAuto24hSms = useCallback(
     async (enabled: boolean) => {
-      if (!snapshot || !activeClinic) return;
+      if (!snapshotRef.current) return;
       await runAction(async () => {
+        const cur = snapshotRef.current;
+        if (!cur) return;
+        const clinic = resolveLatestClinic(cur);
+        if (!clinic) return;
         const next = await workspaceUseCases.toggleAuto24hSms(
-          snapshot,
-          activeClinic,
+          cur,
+          clinic,
           enabled
         );
-        setSnapshot(next);
+        commitSnapshot(next);
         notify(
           enabled
             ? '24 saat öncesi otomatik SMS hatırlatması açıldı.'
@@ -630,40 +746,47 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         );
       }, 'Otomatik SMS ayarı güncellenemedi.').catch(() => {});
     },
-    [snapshot, activeClinic, runAction, workspaceUseCases, notify]
+    [runAction, resolveLatestClinic, workspaceUseCases, commitSnapshot, notify]
   );
 
   const seedSample24hBookings = useCallback(async () => {
-    if (!snapshot || !activeClinic) return;
+    if (!snapshotRef.current) return;
     await runAction(async () => {
-      const res = await workspaceUseCases.seedSample24hBookings(
-        snapshot,
-        activeClinic
-      );
-      setSnapshot(res.snapshot);
+      const cur = snapshotRef.current;
+      if (!cur) return;
+      const clinic = resolveLatestClinic(cur);
+      if (!clinic) return;
+      const res = await workspaceUseCases.seedSample24hBookings(cur, clinic);
+      commitSnapshot(res.snapshot);
       notify(`${res.addedCount} örnek 24 saatlik randevu SMS kuyruğuna eklendi.`);
     }, 'Örnek randevular eklenemedi.').catch(() => {});
-  }, [snapshot, activeClinic, runAction, workspaceUseCases, notify]);
+  }, [runAction, resolveLatestClinic, workspaceUseCases, commitSnapshot, notify]);
 
   const markBookingsSynced = useCallback(
     async (bookingIds: string[]) => {
-      if (!snapshot || bookingIds.length === 0) return;
-      const next = await workspaceUseCases.markBookingsSynced(snapshot, bookingIds);
-      setSnapshot(next);
+      if (!snapshotRef.current || bookingIds.length === 0) return;
+      await runAction(async () => {
+        const cur = snapshotRef.current;
+        if (!cur) return;
+        const next = await workspaceUseCases.markBookingsSynced(cur, bookingIds);
+        commitSnapshot(next);
+      }, 'Takvim aktarımı kaydedilemedi.').catch(() => {});
     },
-    [snapshot, workspaceUseCases]
+    [runAction, workspaceUseCases, commitSnapshot]
   );
 
   const updateBookingStatus = useCallback(
     async (bookingId: string, nextStatus: 'Onaylandı' | 'İptal Edildi') => {
-      if (!snapshot) return;
+      if (!snapshotRef.current) return;
       await runAction(async () => {
+        const cur = snapshotRef.current;
+        if (!cur) return;
         const next = await workspaceUseCases.updateBookingStatus(
-          snapshot,
+          cur,
           bookingId,
           nextStatus
         );
-        setSnapshot(next);
+        commitSnapshot(next);
         notify(
           nextStatus === 'İptal Edildi'
             ? 'Randevu iptal edildi; saat takvimde yeniden açıldı.'
@@ -671,7 +794,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         );
       }, 'Randevu durumu güncellenemedi.').catch(() => {});
     },
-    [snapshot, runAction, workspaceUseCases, notify]
+    [runAction, workspaceUseCases, commitSnapshot, notify]
   );
 
   const createManualBooking = useCallback(
@@ -685,21 +808,25 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       startTime: string;
       note?: string;
     }) => {
-      if (!snapshot || !activeClinic) return undefined;
+      if (!snapshotRef.current) return undefined;
       return runAction(async () => {
+        const cur = snapshotRef.current;
+        if (!cur) return undefined;
+        const clinic = resolveLatestClinic(cur);
+        if (!clinic) return undefined;
         const res = await workspaceUseCases.createManualBooking({
-          snapshot,
-          clinic: activeClinic,
+          snapshot: cur,
+          clinic,
           ...input,
         });
-        setSnapshot(res.snapshot);
+        commitSnapshot(res.snapshot);
         notify(
           `${res.createdBooking.localClientName} için ${res.createdBooking.startTime} randevusu eklendi.`
         );
         return res.createdBooking;
       }, 'Randevu oluşturulamadı.');
     },
-    [snapshot, activeClinic, runAction, workspaceUseCases, notify]
+    [runAction, resolveLatestClinic, workspaceUseCases, commitSnapshot, notify]
   );
 
   const resendVerificationEmail = useCallback(async (): Promise<boolean> => {

@@ -4,6 +4,7 @@ import {
   encryptWorkspacePii,
   generateHexToken,
   hashPasswordScrypt,
+  reconcileWorkspaceSnapshots,
   sha256HexServer,
   verifyPasswordScrypt,
 } from './crypto.js';
@@ -421,13 +422,23 @@ export async function loadUserWorkspace(
   };
 }
 
+export interface SaveWorkspaceOptions {
+  baseVersion?: number;
+  knownBookingIds?: string[];
+  knownSessionIds?: string[];
+  knownReminderIds?: string[];
+}
+
 export async function saveUserWorkspace(
   ownerId: string,
-  snapshot: WorkspacePayloadDto
+  snapshot: WorkspacePayloadDto,
+  options: SaveWorkspaceOptions = {}
 ): Promise<{
   version: number;
   updatedAt: string;
   publicCodes: Record<string, string>;
+  merged: boolean;
+  snapshot?: WorkspacePayloadDto;
 }> {
   const sql = getSqlClient();
   await ensureDatabaseSchema(sql);
@@ -441,15 +452,124 @@ export async function saveUserWorkspace(
     }
   }
 
-  const encrypted = encryptWorkspacePii(
-    { ...bounded, clinics: hydratedClinics },
-    getPiiEncryptionKey()
-  );
-  const serialized = JSON.stringify(encrypted);
+  const clientWithCodes: WorkspacePayloadDto = {
+    ...bounded,
+    clinics: hydratedClinics,
+  };
+  const knownBookings = options.knownBookingIds
+    ? new Set(options.knownBookingIds)
+    : undefined;
+  const knownSessions = options.knownSessionIds
+    ? new Set(options.knownSessionIds)
+    : undefined;
+  const knownReminders = options.knownReminderIds
+    ? new Set(options.knownReminderIds)
+    : undefined;
 
+  // Fast path & optimistic-lock conflict reconciliation loop (prevents multi-IP lost updates)
+  let expectedVersion =
+    typeof options.baseVersion === 'number' &&
+    Number.isInteger(options.baseVersion) &&
+    options.baseVersion >= 1
+      ? options.baseVersion
+      : null;
+  let workingPayload = clientWithCodes;
+  let merged = false;
+
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const encrypted = encryptWorkspacePii(workingPayload, getPiiEncryptionKey());
+    const serialized = JSON.stringify(encrypted);
+
+    if (expectedVersion !== null) {
+      const updated = (await sql`
+        UPDATE sh_workspaces
+        SET payload = ${serialized}::jsonb,
+            version = version + 1,
+            updated_at = NOW()
+        WHERE owner_id = ${ownerId}
+          AND version = ${expectedVersion}
+        RETURNING version, updated_at
+      `) as Array<{ version: number; updated_at: string | Date }>;
+
+      if (updated[0]) {
+        return {
+          version: updated[0].version,
+          updatedAt:
+            updated[0].updated_at instanceof Date
+              ? updated[0].updated_at.toISOString()
+              : String(updated[0].updated_at),
+          publicCodes,
+          merged,
+          ...(merged ? { snapshot: workingPayload } : {}),
+        };
+      }
+    } else {
+      // First save or legacy client without baseVersion: try inserting only if row doesn't exist
+      const inserted = (await sql`
+        INSERT INTO sh_workspaces (owner_id, payload, version, updated_at)
+        VALUES (${ownerId}, ${serialized}::jsonb, 1, NOW())
+        ON CONFLICT (owner_id) DO NOTHING
+        RETURNING version, updated_at
+      `) as Array<{ version: number; updated_at: string | Date }>;
+
+      if (inserted[0]) {
+        return {
+          version: inserted[0].version,
+          updatedAt:
+            inserted[0].updated_at instanceof Date
+              ? inserted[0].updated_at.toISOString()
+              : String(inserted[0].updated_at),
+          publicCodes,
+          merged: false,
+        };
+      }
+    }
+
+    // Row exists with a different version: load latest committed state & reconcile unseen concurrent records
+    const currentRows = (await sql`
+      SELECT payload, version
+      FROM sh_workspaces
+      WHERE owner_id = ${ownerId}
+      LIMIT 1
+    `) as Array<{ payload: WorkspacePayloadDto; version: number }>;
+
+    const current = currentRows[0];
+    if (!current || !current.payload) {
+      // Row was deleted concurrently; re-insert cleanly on next iteration
+      expectedVersion = null;
+      continue;
+    }
+
+    const decryptedServer = decryptWorkspacePii(
+      current.payload,
+      getPiiDecryptionKeys()
+    );
+    const reconciled = reconcileWorkspaceSnapshots({
+      clientSnapshot: clientWithCodes,
+      serverSnapshot: decryptedServer,
+      knownBookingIds: knownBookings,
+      knownSessionIds: knownSessions,
+      knownReminderIds: knownReminders,
+    });
+    workingPayload = reconciled.snapshot;
+    if (reconciled.mergedExternalCount > 0) {
+      merged = true;
+    }
+    expectedVersion = current.version;
+
+    if (attempt < 3) {
+      await new Promise((resolve) =>
+        setTimeout(resolve, 20 * (attempt + 1) + Math.floor(Math.random() * 25))
+      );
+    }
+  }
+
+  // Final fallback upsert after retries so user action never fails silently
+  const finalEncrypted = encryptWorkspacePii(workingPayload, getPiiEncryptionKey());
+  const finalSerialized = JSON.stringify(finalEncrypted);
   const rows = (await sql`
     INSERT INTO sh_workspaces (owner_id, payload, version, updated_at)
-    VALUES (${ownerId}, ${serialized}::jsonb, 1, NOW())
+    VALUES (${ownerId}, ${finalSerialized}::jsonb, 1, NOW())
     ON CONFLICT (owner_id) DO UPDATE
       SET payload = EXCLUDED.payload,
           version = sh_workspaces.version + 1,
@@ -465,6 +585,8 @@ export async function saveUserWorkspace(
         ? row.updated_at.toISOString()
         : String(row?.updated_at ?? new Date().toISOString()),
     publicCodes,
+    merged,
+    ...(merged ? { snapshot: workingPayload } : {}),
   };
 }
 
@@ -578,6 +700,12 @@ export async function claimReminderDispatch(
   `) as Array<{ booking_id: string }>;
 
   return rows.length > 0;
+}
+
+export async function releaseReminderDispatch(bookingId: string): Promise<void> {
+  const sql = getSqlClient();
+  await ensureDatabaseSchema(sql);
+  await sql`DELETE FROM sh_reminder_dispatches WHERE booking_id = ${bookingId}`;
 }
 
 export class DuplicateEmailError extends Error {

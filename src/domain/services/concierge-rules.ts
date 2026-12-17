@@ -385,20 +385,32 @@ const handleConsentGate: PipelineHandler = (ctx) => {
     'success'
   );
 
-  // If entered via a smart channel link (Web / SMS / QR), immediately offer available slots
+  // If entered via a smart channel link (Web / SMS / QR), immediately offer slots on the next open day
   if (ctx.session.activeIntent && ctx.session.activeIntent !== 'DIRECT_MESSAGE') {
-    const targetDate = getTomorrowDateISO(ctx.now);
     const { service, mode } = resolveServiceAndMode(
       ctx.config,
       ctx.session.activeIntentLabel || '',
       ctx.session.activeIntent
     );
-    const slots = getAvailableSlots({
-      config: ctx.config,
-      date: targetDate,
-      durationMinutes: service.durationMinutes,
-      existingBookings: ctx.bookings,
-    });
+
+    let targetDate = getTomorrowDateISO(ctx.now);
+    let slots: ReturnType<typeof getAvailableSlots> = [];
+    for (let offset = 1; offset <= 7; offset++) {
+      const candidate = new Date(ctx.now);
+      candidate.setDate(candidate.getDate() + offset);
+      const candidateISO = toLocalDateISO(candidate);
+      const found = getAvailableSlots({
+        config: ctx.config,
+        date: candidateISO,
+        durationMinutes: service.durationMinutes,
+        existingBookings: ctx.bookings,
+      });
+      if (found.length > 0) {
+        targetDate = candidateISO;
+        slots = found;
+        break;
+      }
+    }
     const topSlots = slots.slice(0, 3).map((s) => s.startTime);
     ctx.sessionPatch.lastToolCall = 'check_availability()';
 
@@ -412,7 +424,7 @@ const handleConsentGate: PipelineHandler = (ctx) => {
     const slotOffer =
       topSlots.length > 0
         ? `Onayınız için teşekkür ederim. ${formatDateShortTR(targetDate)} için **${service.name}** (${service.durationMinutes} dk · ${mode}) uygun saatlerimiz: ${topSlots.join(', ')}. Hangisini sizin için ayıralım?`
-        : `Onayınız için teşekkür ederim. ${service.name} için yarın tüm saatlerimiz dolu görünüyor; ertesi gün veya farklı bir tarih için kontrol etmemi ister misiniz?`;
+        : `Onayınız için teşekkür ederim. ${service.name} için önümüzdeki günlerde uygun saatlerimiz dolu görünüyor; farklı bir tarih belirtmek ister misiniz?`;
 
     ctx.newMessages.push({
       id: generateSafeId('m'),
@@ -546,6 +558,29 @@ const handleSchedulingIntent: PipelineHandler = (ctx) => {
     const workEndMin = parseMinutes(ctx.config.workEnd || '20:00', 20 * 60);
     const buffer = Math.max(0, ctx.config.bufferMinutes ?? 15);
     const lunch = getLunchBreakRange(ctx.config);
+
+    // Block already-elapsed clock times when user explicitly asks for today
+    if (targetDate === toLocalDateISO(ctx.now)) {
+      const nowMinutes = ctx.now.getHours() * 60 + ctx.now.getMinutes();
+      if (requestedStart <= nowMinutes) {
+        const remainingToday = allSlotsForDay
+          .filter((s) => parseMinutes(s.startTime, 0) > nowMinutes)
+          .slice(0, 3)
+          .map((s) => s.startTime);
+        ctx.sessionPatch.lastToolCall = 'check_availability()';
+        ctx.newMessages.push({
+          id: generateSafeId('m'),
+          sender: 'ai',
+          text:
+            remainingToday.length > 0
+              ? `Saat ${timeWindow.exactTime} geçmiş görünüyor. Bugün için kalan uygun saatlerimiz: ${remainingToday.join(', ')}. Hangisini ayıralım?`
+              : `Saat ${timeWindow.exactTime} geçmiş görünüyor ve bugün için kalan uygun saatimiz kalmadı. Yarın için uygun saatlere bakalım mı?`,
+          timestamp: new Date(ctx.now.getTime() + 10).toISOString(),
+        });
+        ctx.handled = true;
+        return;
+      }
+    }
 
     if (requestedStart < workStartMin || requestedEnd > workEndMin) {
       const alternatives = allSlotsForDay.slice(0, 3).map((s) => s.startTime);

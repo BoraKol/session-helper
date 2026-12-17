@@ -78,6 +78,27 @@ function stripMarkdownBold(text: string): string {
   return text.replace(/\*\*(.+?)\*\*/g, '$1');
 }
 
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit = {},
+  timeoutMs = 12_000
+): Promise<Response> {
+  const controller = new AbortController();
+  const ext = init.signal;
+  const onExtAbort = () => controller.abort();
+  if (ext) {
+    if (ext.aborted) controller.abort();
+    else ext.addEventListener('abort', onExtAbort, { once: true });
+  }
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    window.clearTimeout(timer);
+    ext?.removeEventListener('abort', onExtAbort);
+  }
+}
+
 export default function PublicBookingPage({ publicCode }: PublicBookingPageProps) {
   const [data, setData] = useState<PublicClinicResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -127,35 +148,50 @@ export default function PublicBookingPage({ publicCode }: PublicBookingPageProps
     return () => window.clearTimeout(t);
   }, [toast]);
 
-  async function fetchClinicData(code: string) {
-    setLoading(true);
-    setLoadError(null);
+  async function fetchClinicData(
+    code: string,
+    opts: { signal?: AbortSignal; silent?: boolean } = {}
+  ) {
+    const { signal, silent = false } = opts;
+    if (!silent) {
+      setLoading(true);
+      setLoadError(null);
+    }
 
     if (code.startsWith('demo-')) {
       const preview = loadDemoPublicPreview(code);
       if (preview) {
-        hydrateFromResponse(preview);
-        setLoading(false);
+        if (!signal?.aborted) hydrateFromResponse(preview, silent);
+        if (!silent) setLoading(false);
         return;
       }
-      setLoadError(
-        'Demo önizleme verisi bulunamadı. Lütfen Kurulum Sihirbazı ekranından tekrar "Yeni Sekmede Aç" butonuna tıklayın.'
-      );
-      setLoading(false);
+      if (!silent) {
+        setLoadError(
+          'Demo önizleme verisi bulunamadı. Lütfen Kurulum Sihirbazı ekranından tekrar "Yeni Sekmede Aç" butonuna tıklayın.'
+        );
+        setLoading(false);
+      }
       return;
     }
 
     try {
-      const res = await fetch(`/api/public?code=${encodeURIComponent(code)}`, {
-        headers: { Accept: 'application/json' },
-      });
+      const res = await fetchWithTimeout(
+        `/api/public?code=${encodeURIComponent(code)}`,
+        {
+          headers: { Accept: 'application/json' },
+          cache: 'no-store',
+          signal,
+        }
+      );
       const json = (await res.json().catch(() => ({}))) as Partial<
         PublicClinicResponse & { error?: string }
       >;
+      if (signal?.aborted) return;
       if (!res.ok || !json.clinic) {
+        if (silent) return;
         const localFallback = loadDemoPublicPreview(code);
         if (localFallback) {
-          hydrateFromResponse(localFallback);
+          hydrateFromResponse(localFallback, false);
           setLoading(false);
           return;
         }
@@ -166,24 +202,31 @@ export default function PublicBookingPage({ publicCode }: PublicBookingPageProps
         setLoading(false);
         return;
       }
-      hydrateFromResponse({
-        clinic: json.clinic,
-        slotsByService: json.slotsByService ?? {},
-        aiEnabled: Boolean(json.aiEnabled),
-      });
-    } catch {
-      setLoadError(
-        'Bağlantı kurulurken bir sorun oluştu. Lütfen internet bağlantınızı kontrol edip tekrar deneyin.'
+      hydrateFromResponse(
+        {
+          clinic: json.clinic,
+          slotsByService: json.slotsByService ?? {},
+          aiEnabled: Boolean(json.aiEnabled),
+        },
+        silent
       );
+    } catch {
+      if (!signal?.aborted && !silent) {
+        setLoadError(
+          'Bağlantı kurulurken bir sorun oluştu. Lütfen internet bağlantınızı kontrol edip tekrar deneyin.'
+        );
+      }
     } finally {
-      setLoading(false);
+      if (!signal?.aborted && !silent) {
+        setLoading(false);
+      }
     }
   }
 
-  function hydrateFromResponse(payload: PublicClinicResponse) {
+  function hydrateFromResponse(payload: PublicClinicResponse, preserveSelection = false) {
     setData(payload);
     const firstService = payload.clinic.services[0];
-    if (firstService) {
+    if (firstService && !preserveSelection) {
       setSelectedServiceId(firstService.id);
       setSelectedMode(
         firstService.mode === 'Yüz Yüze' ? 'Yüz Yüze' : 'Online'
@@ -206,7 +249,9 @@ export default function PublicBookingPage({ publicCode }: PublicBookingPageProps
   }
 
   useEffect(() => {
-    void fetchClinicData(publicCode);
+    const controller = new AbortController();
+    void fetchClinicData(publicCode, { signal: controller.signal });
+    return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [publicCode]);
 
@@ -308,7 +353,7 @@ export default function PublicBookingPage({ publicCode }: PublicBookingPageProps
         return;
       }
 
-      const res = await fetch('/api/public', {
+      const res = await fetchWithTimeout('/api/public', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -428,7 +473,7 @@ export default function PublicBookingPage({ publicCode }: PublicBookingPageProps
         return;
       }
 
-      const res = await fetch('/api/public', {
+      const res = await fetchWithTimeout('/api/public', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -455,14 +500,14 @@ export default function PublicBookingPage({ publicCode }: PublicBookingPageProps
         setBookingError(
           json.error || 'Randevu oluşturulurken bir sorun oluştu.'
         );
-        if (json.code === 'SLOT_UNAVAILABLE') {
+        if (json.code === 'SLOT_UNAVAILABLE' || json.code === 'CONFLICT_RETRY') {
           void fetchClinicData(publicCode);
         }
         return;
       }
 
       setConfirmed(json.booking);
-      // Remove the newly booked slot locally right away
+      // Remove the booked slot immediately and silently refresh ALL services' live slot maps
       setData((prev) => {
         if (!prev) return prev;
         const nextMap = { ...prev.slotsByService };
@@ -476,6 +521,7 @@ export default function PublicBookingPage({ publicCode }: PublicBookingPageProps
           .filter((d) => d.times.length > 0);
         return { ...prev, slotsByService: nextMap };
       });
+      void fetchClinicData(publicCode, { silent: true });
     } catch {
       setBookingError('Bağlantı hatası oluştu. Lütfen tekrar deneyin.');
     } finally {

@@ -429,7 +429,7 @@ export function computePublicSlotsForClinic(params: {
         }
         if (!(dateISO === todayISO && cursor < nowIstanbulMin)) {
           const overlaps = occupied.some(
-            (r) => cursor < r.end && slotEnd > r.start
+            (r) => cursor < r.end && slotEnd + buffer > r.start
           );
           if (!overlaps) {
             times.push(formatMinutesSafe(cursor));

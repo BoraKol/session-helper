@@ -1,6 +1,7 @@
 import { getEmailFromAddress, getResendApiKey, isResendConfigured } from './env.js';
 
 const RESEND_ENDPOINT = 'https://api.resend.com/emails';
+const RESEND_TIMEOUT_MS = 6_000;
 
 export interface EmailSendResult {
   sent: boolean;
@@ -26,28 +27,37 @@ export async function sendEmailViaResend(params: {
     return { sent: false, reason: 'RESEND_NOT_CONFIGURED' };
   }
 
-  const res = await fetch(RESEND_ENDPOINT, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${getResendApiKey()}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      from: getEmailFromAddress(),
-      to: [params.to],
-      subject: params.subject,
-      html: params.html,
-      text: params.text,
-    }),
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), RESEND_TIMEOUT_MS);
+  try {
+    const res = await fetch(RESEND_ENDPOINT, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${getResendApiKey()}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: getEmailFromAddress(),
+        to: [params.to],
+        subject: params.subject,
+        html: params.html,
+        text: params.text,
+      }),
+      signal: controller.signal,
+    });
 
-  if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    throw new Error(`Resend e-posta gönderimi başarısız (HTTP ${res.status}): ${errText.slice(0, 160)}`);
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw new Error(
+        `Resend e-posta gönderimi başarısız (HTTP ${res.status}): ${errText.slice(0, 160)}`
+      );
+    }
+
+    const data = (await res.json()) as { id?: string };
+    return { sent: true, id: data.id };
+  } finally {
+    clearTimeout(timer);
   }
-
-  const data = (await res.json()) as { id?: string };
-  return { sent: true, id: data.id };
 }
 
 function wrapEmailLayout(title: string, bodyHtml: string): string {

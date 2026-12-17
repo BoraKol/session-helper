@@ -28,6 +28,7 @@ import {
   generateHexToken,
   hashPasswordScrypt,
   isServerEncryptedPii,
+  reconcileWorkspaceSnapshots,
   sha256HexServer,
   signSessionToken,
   verifyPasswordScrypt,
@@ -52,6 +53,7 @@ import {
   getIstanbulDateISO,
   PUBLIC_CODE_RE,
 } from '../server/public-scheduling.js';
+import { extractClientIp, MemoryRateLimiter } from '../server/rate-limit.js';
 import type { WorkspacePayloadDto } from '../server/types.js';
 
 test('server-crypto: scrypt password hashing & timing-safe verification', async () => {
@@ -867,4 +869,99 @@ test('api-public: validates public codes, blocks cross-origin CSRF, and handles 
     if (prevDb !== undefined) process.env.DATABASE_URL = prevDb;
     if (prevPg !== undefined) process.env.POSTGRES_URL = prevPg;
   }
+});
+
+test('concurrency: server-side snapshot reconciliation preserves unseen multi-IP bookings and respects deletions', () => {
+  const clientSnap: WorkspacePayloadDto = {
+    version: 2,
+    ownerId: 'usr_owner1',
+    updatedAt: '2026-12-12T10:05:00.000Z',
+    pointers: { activeClinicId: 'c1', activeSessionId: 'demo-session-1' },
+    clinics: [{ id: 'c1', businessName: 'Klinik A' }],
+    sessions: [{ sessionId: 'demo-session-1', localClientName: 'Demo' }],
+    bookings: [
+      { id: 'bk-kept', clinicId: 'c1', localClientName: 'Mevcut Danışan' },
+    ],
+    smsReminders: [],
+    auditLogs: [{ id: 'aud-client', timestamp: '2026-12-12T10:05:00.000Z' }],
+  };
+
+  const serverSnap: WorkspacePayloadDto = {
+    version: 3,
+    ownerId: 'usr_owner1',
+    updatedAt: '2026-12-12T10:04:50.000Z',
+    pointers: { activeClinicId: 'c1', activeSessionId: 'demo-session-1' },
+    clinics: [
+      { id: 'c1', businessName: 'Klinik A', publicCode: 'klinik-a-12345678' },
+      { id: 'c-deleted', businessName: 'Silinen Klinik' },
+    ],
+    sessions: [
+      { sessionId: 'demo-session-1', localClientName: 'Old Demo' },
+      { sessionId: 'sess-other-device', clinicId: 'c1', localClientName: 'IP2 Danışan' },
+    ],
+    bookings: [
+      { id: 'bk-kept', clinicId: 'c1', localClientName: 'Mevcut Danışan' },
+      { id: 'bk-deleted-by-client', clinicId: 'c1', localClientName: 'Silinen' },
+      { id: 'bk-public-ip2', clinicId: 'c1', localClientName: '7/24 Yeni Danışan' },
+      { id: 'bk-of-deleted-clinic', clinicId: 'c-deleted', localClientName: 'Eski' },
+    ],
+    smsReminders: [],
+    auditLogs: [{ id: 'aud-public', timestamp: '2026-12-12T10:04:50.000Z' }],
+  };
+
+  const { snapshot: merged, mergedExternalCount } = reconcileWorkspaceSnapshots({
+    clientSnapshot: clientSnap,
+    serverSnapshot: serverSnap,
+    knownBookingIds: new Set(['bk-kept', 'bk-deleted-by-client']),
+    knownSessionIds: new Set(['demo-session-1']),
+    knownReminderIds: new Set(),
+  });
+
+  // Unseen concurrent public booking + other-device session preserved (zero lost updates!)
+  assert.equal(mergedExternalCount, 2);
+  assert.equal(
+    merged.bookings.some((b) => b.id === 'bk-public-ip2'),
+    true,
+    'Concurrent 7/24 booking from another IP must survive stale client PUT'
+  );
+  assert.equal(
+    merged.sessions.some((s) => s.sessionId === 'sess-other-device'),
+    true
+  );
+  // Intentional client deletions honored
+  assert.equal(
+    merged.bookings.some((b) => b.id === 'bk-deleted-by-client'),
+    false
+  );
+  assert.equal(
+    merged.bookings.some((b) => b.id === 'bk-of-deleted-clinic'),
+    false
+  );
+  // Server-assigned publicCode preserved & audit logs unioned
+  assert.equal(merged.clinics[0].publicCode, 'klinik-a-12345678');
+  assert.equal(merged.auditLogs.length, 2);
+});
+
+test('multi-ip-resilience: rate limiter handles 2500 distinct IPs cleanly and trusts edge IP header first', () => {
+  const limiter = new MemoryRateLimiter(5, 60_000);
+  const now = 1_750_000_000_000;
+  for (let i = 0; i < 2_500; i++) {
+    const res = limiter.check(`198.51.${Math.floor(i / 255)}.${i % 255}`, now + i);
+    assert.equal(res.allowed, true);
+  }
+
+  // Same IP hitting > limit still blocked
+  for (let i = 0; i < 5; i++) {
+    assert.equal(limiter.check('203.0.113.7', now + 3_000).allowed, true);
+  }
+  assert.equal(limiter.check('203.0.113.7', now + 3_000).allowed, false);
+
+  // Tamper-resistant edge header prioritized over generic x-forwarded-for
+  const req = new Request('https://app.example.com/api/public', {
+    headers: {
+      'x-forwarded-for': '1.2.3.4',
+      'x-vercel-forwarded-for': '198.51.100.42, 10.0.0.1',
+    },
+  });
+  assert.equal(extractClientIp(req), '198.51.100.42');
 });

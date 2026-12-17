@@ -371,8 +371,13 @@ export async function POST(request: Request): Promise<Response> {
         }
       }
 
-      // Retry up to 2 times if a concurrent workspace update bumps version
-      for (let attempt = 0; attempt < 2; attempt++) {
+      // Retry up to 5 times with randomized jitter if concurrent multi-IP bookings bump version
+      for (let attempt = 0; attempt < 5; attempt++) {
+        if (attempt > 0) {
+          await new Promise((resolve) =>
+            setTimeout(resolve, 20 * attempt + Math.floor(Math.random() * 35))
+          );
+        }
         const found = await findWorkspaceByPublicCode(code);
         if (!found) {
           return errorResponse('Klinik bulunamadı.', 404, 'CLINIC_NOT_FOUND');

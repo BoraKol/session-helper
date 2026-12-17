@@ -77,7 +77,7 @@ export interface IAuthRepository {
 
 export interface IWorkspaceRepository {
   load(ownerId: string): Promise<WorkspaceSnapshot | null>;
-  save(snapshot: WorkspaceSnapshot): Promise<void>;
+  save(snapshot: WorkspaceSnapshot): Promise<WorkspaceSnapshot | void>;
   clear(ownerId: string): Promise<void>;
   subscribeExternalChange(
     ownerId: string,

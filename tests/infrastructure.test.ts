@@ -155,6 +155,41 @@ test('use-cases: cancelling a booking frees the slot and restoring blocks confli
     /zaten başka bir onaylı randevu/i
   );
 
+  // Partial-interval overlap (different startTime but overlapping inside duration+buffer) must ALSO reject!
+  const withPartialOverlap: WorkspaceSnapshot = {
+    ...cancelled,
+    bookings: [
+      ...cancelled.bookings,
+      {
+        ...firstBooking,
+        id: 'bk-partial-overlap',
+        bookingCode: 'RNV-9998',
+        startTime: firstBooking.endTime, // Starts right at endTime -> violates buffer!
+        endTime: '23:55',
+        status: 'Onaylandı',
+      },
+    ],
+  };
+  await assert.rejects(
+    () => uc.updateBookingStatus(withPartialOverlap, firstBooking.id, 'Onaylandı'),
+    /çakışıyor/i
+  );
+
+  // Invalid calendar date like Feb 31 must be rejected cleanly
+  await assert.rejects(
+    () =>
+      uc.createManualBooking({
+        snapshot: cancelled,
+        clinic: cancelled.clinics[0],
+        clientName: 'Geçersiz Tarih',
+        serviceId: cancelled.clinics[0].services[0].id,
+        mode: 'Online',
+        date: '2026-02-31',
+        startTime: cancelled.clinics[0].workStart,
+      }),
+    /geçerli bir tarih/i
+  );
+
   // Without conflict, restore succeeds
   const restored = await uc.updateBookingStatus(
     cancelled,
